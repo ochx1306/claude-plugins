@@ -55,13 +55,27 @@ node "${CLAUDE_SKILL_DIR}/../../scripts/check-comments.js" --all src/
 | `docblock-mismatch` | `@param` の名前が引数にない | 別の関数の docblock。引数名の変更に追従していない。綴りの違い |
 | `param-missing` | `@param` がない引数がある | 引数を足したのに docblock を直していない |
 | `param-order` | `@param` の順序が引数と違う | 引数の順序を変えたのに docblock を直していない |
+| `predicate-mismatch` | summary の述語が、関数名から決まる述語と違う | 別の関数の docblock。名前を変えたのに summary を直していない |
+| `returns-missing` | 値を返すのに `@returns` がない | 戻り値を足したのに docblock を直していない |
+| `returns-unneeded` | 値を返さないのに `@returns` がある | 戻り値をなくしたのに docblock を直していない。別の関数の docblock |
+
+`param-missing` の対象、`predicate-mismatch`、`returns-missing`、`returns-unneeded` は、言語ごとの決まり（`languages/<言語>.json`）で検査するかが決まる。関数名の語と述語の決まりは、docblock スキルにある。
+
+## 関数名と書き方の指摘
+
+| ルール | 内容 | 直し方 |
+|---|---|---|
+| `unknown-word` | 関数名の先頭の語が語彙表にない | 語彙表の語を使った名前に変えるか、語彙表への追加をユーザーに提案する（docblock スキル） |
+| `tag-type` | タグの型の書き方が言語の決まりと違う（TS で `@param {T}` など） | TS では型を消し、型を書く言語では `{型}` を足す |
+| `settings` | 設定ファイルか語彙表を読めない、または値が決まりに合わない | メッセージのファイルを直す。直すまでは既定の設定で検査する |
 
 次のものは検査しない。
 
 - クロージャ、関数の中の arrow 関数
 - 1 行の `/** @type {T} */` と `/** @var */`
 - `@typedef` や `@license` のように単独で置く docblock、ファイル先頭の docblock の孤立
-- `@inheritdoc` の付いた docblock と、`@param` を 1 つも書いていない docblock の引数の突き合わせ
+- `@inheritdoc` の付いた docblock の引数の突き合わせ
+- `@param` を 1 つも書いていない docblock の引数の突き合わせ（`params` が `any` の言語だけ）
 
 ## 指摘が出たら
 

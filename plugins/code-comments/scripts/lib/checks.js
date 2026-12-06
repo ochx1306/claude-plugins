@@ -1,19 +1,21 @@
 const path = require('path');
 const { scanComments } = require('./scan');
+const { loadSettings, lookupName } = require('./settings');
+const { tokenize, returnsValue } = require('./returns');
 
 const vocabulary = require(path.join(__dirname, '..', '..', 'vocabulary.json'));
 const banned = vocabulary.banned.map((b) => ({ ...b, re: new RegExp(b.pattern) }));
 const replacements = vocabulary.replacements.map((r) => ({ ...r, re: new RegExp(r.pattern) }));
 const history = vocabulary.history.map((p) => new RegExp(p, 'i'));
-const predicateRe = new RegExp(`(${vocabulary.predicates.join('|')})$`);
-// オブジェクトのままだと、constructor や toString という名前で Object.prototype のプロパティを引いてしまう
-const prefixes = new Map(Object.entries(vocabulary.prefixes));
+const VOCABULARY_SCRIPT = path.join(__dirname, '..', 'vocabulary.js');
 
 const JS_KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'function', 'return', 'super']);
 const JS_FUNCTION = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[<(]/;
 // 関数の中のヘルパーまで拾うと誤検出が多いため、トップレベルの宣言だけを対象にする
 // 即時実行の関数（= (() => や = (function）は値を作る式で、関数の宣言ではないため除く
 const JS_ARROW = /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?!\(\s*(?:async\s+)?(?:\(|function\b))(?:async\s+)?(?:function\b|(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::\s*[^=]+)?=>)/;
+// getter と setter は値のように使う名前なので、関数名の動詞を検査しない
+const ACCESSOR = /^\s+(?:(?:public|private|protected|static|override|abstract)\s+)*(get|set)\s+[A-Za-z_$]/;
 const JS_METHOD_WITH_MODIFIER = /^\s+(?:(?:public|private|protected|static|async|override|abstract|readonly|get|set)\s+)+\*?([A-Za-z_$][\w$]*)\s*[<(]/;
 // 修飾子のないメソッドは関数呼び出しと区別しにくいため、シグネチャが 1 行で { で終わるものだけを対象にする
 const JS_METHOD = /^\s+\*?([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\([^)]*\)\s*(?::\s*[^{;=]+)?\{\s*$/;
@@ -42,7 +44,7 @@ const INHERIT_DOC = /@inheritdoc\b/i;
  *
  * @param {string[]} lines
  * @param {Set<number>} stringLines 行頭が複数行の文字列の途中にある行。テストの中で文字列として書いたコードを宣言とみなさないため除く
- * @returns {{line: number, name: string}[]}
+ * @returns {{line: number, name: string, accessor: 'get'|'set'|null}[]}
  */
 function findFunctions(lines, stringLines) {
   const patterns = [JS_FUNCTION, JS_ARROW, JS_METHOD_WITH_MODIFIER, JS_METHOD];
@@ -52,7 +54,8 @@ function findFunctions(lines, stringLines) {
     for (const re of patterns) {
       const m = text.match(re);
       if (m && !JS_KEYWORDS.has(m[1])) {
-        found.push({ line: i + 1, name: m[1] });
+        const accessor = text.match(ACCESSOR);
+        found.push({ line: i + 1, name: m[1], accessor: accessor ? accessor[1] : null });
         break;
       }
     }
@@ -167,16 +170,18 @@ function isFileHeader(lines, start) {
 }
 
 /**
- * 関数の docblock の有無と、docblock と引数の対応の問題を返す
+ * 関数の docblock の有無と、docblock と関数の対応の問題を返す
  *
  * @param {string[]} lines
  * @param {Set<number>} stringLines 行頭が複数行の文字列の途中にある行
  * @param {Map<number, object>} docByEnd docblock の最終行の行番号から docblock への対応
  * @param {(line: number) => boolean} isAdded
  * @param {(line: number) => boolean} isChanged 追加された行と、削除された箇所の前後の行なら true
+ * @param {object} settings loadSettings の戻り値
+ * @param {() => {tokens: string[], lines: number[]}|null} getTokens 値を返すかの判定に使うトークン列を返す
  * @returns {{line: number, rule: string, message: string}[]}
  */
-function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged) {
+function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged, settings, getTokens) {
   const findings = [];
   for (const fn of findFunctions(lines, stringLines)) {
     const above = lineAbove(lines, fn.line);
@@ -184,6 +189,17 @@ function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged) {
     // 関数の間に別の関数を入れると、もとの関数の宣言行は変わらず、すぐ上の行だけが追加された行になる
     const touched = isChanged(fn.line) || isChanged(above) || (doc && doc.lines.some((l) => isChanged(l.line)));
     if (!touched) continue;
+
+    const word = namePrefix(fn.name);
+    const named = fn.accessor === null && fn.name !== 'constructor' && word !== '';
+    const entry = named ? lookupName(fn.name, word, settings) : null;
+    if (settings.names && named && entry === null) {
+      findings.push({
+        line: fn.line,
+        rule: 'unknown-word',
+        message: `${fn.name} の先頭の語「${word}」が語彙表にない。語彙表の語を使った名前に変えるか、語彙表への追加をユーザーに提案する。動詞なら述語と組にし、名詞なら述語は返すになる。承認されたら node "${VOCABULARY_SCRIPT}" add verb ${word} <述語> か add noun ${word} で追加する`,
+      });
+    }
 
     if (!doc) {
       let l = above;
@@ -204,19 +220,31 @@ function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged) {
         });
         continue;
       }
-      // @param を 1 つも書いていない docblock は書き方の方針の問題なので、突き合わせない
-      if (documented.length > 0) findings.push(...checkParamList(fn, documented, actual));
+      // params が any の言語では、@param を 1 つも書いていない docblock は書き方の方針の問題なので、突き合わせない
+      if (settings.params === 'all' || documented.length > 0) findings.push(...checkParamList(fn, documented, actual));
+    }
+    findings.push(...checkTagTypes(fn, doc, settings));
+    if (settings.returns === 'value' && fn.accessor !== 'set' && fn.name !== 'constructor') {
+      const tokens = getTokens();
+      const returns = tokens === null ? null : returnsValue(tokens, fn.line);
+      const documentedReturns = doc.lines.some((l) => /^@returns?\b/.test(l.text));
+      if (returns === true && !documentedReturns) {
+        findings.push({ line: fn.line, rule: 'returns-missing', message: `${fn.name} は値を返すが、@returns がない` });
+      } else if (returns === false && documentedReturns) {
+        findings.push({ line: fn.line, rule: 'returns-unneeded', message: `${fn.name} は値を返さないため、@returns を書かない` });
+      }
     }
 
     const summary = innerLines(doc.lines).find((l) => l.text !== '');
     if (!summary || summary.text.startsWith('@')) continue;
-    const used = summary.text.replace(/。$/, '').match(predicateRe);
-    const expected = prefixes.get(namePrefix(fn.name));
+    const used = summary.text.replace(/。$/, '').match(predicateRegExp(settings.words));
+    // 語彙表の述語は関数名の語と組で決まるため、関数名を検査する言語でだけ述語を決める
+    const expected = entry && settings.names ? entry.predicates : undefined;
     if (used && expected && !expected.includes(used[1])) {
       findings.push({
         line: fn.line,
         rule: 'predicate-mismatch',
-        message: `${fn.name} の接頭辞からは「${expected.join('」か「')}」が合うが、summary の述語は「${used[1]}」。別の関数の docblock になっていないか確認する`,
+        message: `${fn.name} の述語は「${expected.join('」か「')}」だが、summary の述語は「${used[1]}」。別の関数の docblock になっていないか確認する`,
       });
       continue;
     }
@@ -230,6 +258,49 @@ function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged) {
     }
   }
   return findings;
+}
+
+/**
+ * タグの型の書き方の問題を返す
+ *
+ * @param {{line: number, name: string}} fn
+ * @param {{lines: {text: string}[]}} doc
+ * @param {{language: string, types: string}} settings
+ * @returns {{line: number, rule: string, message: string}[]}
+ */
+function checkTagTypes(fn, doc, settings) {
+  const tags = doc.lines.filter((l) => /^@(?:param|returns?)\b/.test(l.text));
+  const typed = (l) => /^@\w+\s+\{/.test(l.text);
+  if (settings.types === 'forbidden' && tags.some(typed)) {
+    return [{ line: fn.line, rule: 'tag-type', message: `${fn.name} の @param か @returns に型がある。${settings.language.toUpperCase()} では型をシグネチャに書き、タグに書かない` }];
+  }
+  if (settings.types === 'required' && tags.some((l) => !typed(l))) {
+    return [{ line: fn.line, rule: 'tag-type', message: `${fn.name} の @param か @returns に型がない。${settings.language.toUpperCase()} ではタグに {型} を書く` }];
+  }
+  return [];
+}
+
+/**
+ * 語彙表の述語の一覧を返す
+ *
+ * 三人称単数の動詞と末尾の語の名前に使う、判定すると返すも含める。
+ *
+ * @param {Map<string, {senses: {predicate: string}[]}>} words
+ * @returns {string[]} 重複のない述語
+ */
+function predicateList(words) {
+  return [...new Set([...[...words.values()].flatMap((w) => w.senses.map((sense) => sense.predicate)), '判定する', '返す'])];
+}
+
+/**
+ * 述語の語彙表の述語で終わる文に合う正規表現を返す
+ *
+ * @param {Map<string, {senses: {predicate: string}[]}>} words
+ * @returns {RegExp} 1 つ目のグループが述語
+ */
+function predicateRegExp(words) {
+  const predicates = predicateList(words).sort((a, b) => b.length - a.length);
+  return new RegExp(`(${predicates.join('|')})$`);
 }
 
 /**
@@ -408,9 +479,10 @@ function withoutBrackets(text) {
  *
  * @param {{line: number, text: string}} summary
  * @param {boolean} isFunction 関数の docblock なら true。語彙表は関数の述語のため、ほかの docblock では述語を検査しない
+ * @param {Map<string, {senses: {predicate: string}[]}>} words
  * @returns {{line: number, rule: string, message: string}[]}
  */
-function checkSummary(summary, isFunction) {
+function checkSummary(summary, isFunction, words) {
   const findings = [];
   const text = summary.text;
   const add = (rule, message) => findings.push({ line: summary.line, rule, message });
@@ -420,8 +492,8 @@ function checkSummary(summary, isFunction) {
   const body = text.replace(/。$/, '');
   if (/(です|ます|でした|ません)$/.test(body)) {
     add('summary-style', '常体で書く');
-  } else if (isFunction && ![...banned, ...replacements].some((b) => b.re.test(body)) && !predicateRe.test(body)) {
-    add('summary-predicate', `述語が語彙表にない（文末: 「${body.slice(-8)}」）。語彙表: ${vocabulary.predicates.join(' / ')}`);
+  } else if (isFunction && ![...banned, ...replacements].some((b) => b.re.test(body)) && !predicateRegExp(words).test(body)) {
+    add('summary-predicate', `述語が語彙表にない（文末: 「${body.slice(-8)}」）。語彙表: ${predicateList(words).join(' / ')}`);
   }
   return findings;
 }
@@ -473,18 +545,25 @@ function checkCommentText(comment, isDoc) {
  * @param {string} source
  * @param {Set<number>|null} added 追加された行番号。null ならすべての行を対象にする
  * @param {Set<number>} [nearDeletion] 削除された箇所の前後の行番号。関数と docblock の結び付きの検査だけで対象にする
+ * @param {object} [settings] loadSettings の戻り値。省略すると JS の既定値を使う
  * @returns {{line: number, rule: string, message: string}[]} 行番号の順
  */
-function checkSource(source, added, nearDeletion = new Set()) {
+function checkSource(source, added, nearDeletion = new Set(), settings = loadSettings()) {
   const isAdded = (line) => added === null || added.has(line);
   const isChanged = (line) => isAdded(line) || nearDeletion.has(line);
   const lines = source.split(/\r?\n/);
   const { lineComments, blocks, stringLines } = scanComments(source);
   const findings = [];
+  if (settings.error) findings.push({ line: 1, rule: 'settings', message: `${settings.error}ため、既定の設定で検査した` });
+  let tokens;
+  const getTokens = () => {
+    if (tokens === undefined) tokens = tokenize(source, settings.jsx);
+    return tokens;
+  };
 
   const docs = blocks.filter((b) => b.isDoc);
   const functionDocEnds = new Set(findFunctions(lines, stringLines).map((fn) => lineAbove(lines, fn.line)));
-  findings.push(...checkFunctions(lines, stringLines, new Map(docs.map((b) => [b.end, b])), isAdded, isChanged));
+  findings.push(...checkFunctions(lines, stringLines, new Map(docs.map((b) => [b.end, b])), isAdded, isChanged, settings, getTokens));
   findings.push(...checkPlacement(lines, docs, commentOnlyLines(lines, lineComments, blocks), isChanged));
 
   for (const c of lineComments) {
@@ -504,10 +583,10 @@ function checkSource(source, added, nearDeletion = new Set()) {
       findings.push({ line: b.start, rule: 'summary-missing', message: 'docblock に summary がない' });
       continue;
     }
-    findings.push(...checkSummary(summary, functionDocEnds.has(b.end)),...checkDocblockLayout(inner));
+    findings.push(...checkSummary(summary, functionDocEnds.has(b.end), settings.words), ...checkDocblockLayout(inner));
   }
 
   return findings.sort((a, b) => a.line - b.line);
 }
 
-module.exports = { checkSource };
+module.exports = { checkSource, findFunctions, lineAbove, namePrefix, innerLines };

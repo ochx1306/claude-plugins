@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { isSource } = require('./lib/scan');
 const { checkSource } = require('./lib/checks');
+const { loadSettings } = require('./lib/settings');
 const { changedLinesFromGit, changedLinesFromPatch, addedLinesFromEdits } = require('./lib/added-lines');
 const { formatFindings } = require('./check-comments');
 
@@ -79,7 +80,7 @@ function review(input) {
 
   const source = fs.readFileSync(filePath, 'utf8');
   const { added, nearDeletion } = changedLines(input, source);
-  const findings = checkSource(source, added, nearDeletion);
+  const findings = checkSource(source, added, nearDeletion, loadSettings(filePath));
   if (findings.length === 0) return null;
 
   return [

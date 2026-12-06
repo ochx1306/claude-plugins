@@ -1,0 +1,6 @@
+{
+  "types": "forbidden",
+  "params": "all",
+  "returns": "value",
+  "names": true
+}

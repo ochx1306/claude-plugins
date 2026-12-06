@@ -11,6 +11,7 @@ const path = require('path');
 const { parseArgs } = require('util');
 const { SOURCE_PATHSPECS, isSource } = require('./lib/scan');
 const { checkSource } = require('./lib/checks');
+const { loadSettings } = require('./lib/settings');
 const { changedLinesFromGit } = require('./lib/added-lines');
 
 const MAX_BUFFER = 1024 * 1024 * 1024;
@@ -123,7 +124,7 @@ if (require.main === module) {
       try {
         const changed = values.all ? null : changedLinesFromGit(file, values.from, options);
         const source = values.staged ? readStaged(file) : fs.readFileSync(file, 'utf8');
-        const findings = checkSource(source, changed && changed.added, changed ? changed.nearDeletion : undefined);
+        const findings = checkSource(source, changed && changed.added, changed ? changed.nearDeletion : undefined, loadSettings(file));
         formatFindings(label, findings).forEach((l) => console.log(l));
         count += findings.length;
       } catch (e) {

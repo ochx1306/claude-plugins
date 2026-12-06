@@ -25,16 +25,15 @@ plugins/code-comments/
 ├── .claude-plugin/plugin.json
 ├── hooks/hooks.json    # SessionStart: rules を注入 / PostToolUse(Edit|Write): 検出スクリプト
 ├── rules/comments.md   # 注入する原則（短く保つ。毎セッション入るため）
-├── scripts/            # 検出スクリプト（hook とスキルで共用）
+├── languages/          # 言語ごとの docblock の決まりの既定値（ts.json、js.json）
+├── vocabulary/         # 関数名の語の語彙表（verbs.json、nouns.json）
+├── vocabulary.json     # コメントの語の決まり（禁止語・置き換え・経緯語）
+├── scripts/            # 検出スクリプト（hook とスキルで共用）。vocabulary.js は語彙表の表示・追加・集計
 └── skills/
     ├── check/          # hook と同じ検査をブランチ全体やディレクトリに実行する（scripts/check-comments.js）
     ├── list/           # 差分のコメントの一覧（scripts/list-comments.js）
     ├── verify/         # コメントだけの変更かの確認（scripts/token-diff.js）
-    └── docblock/
-        ├── SKILL.md
-        └── references/
-            ├── style-ja.md # 日本語の文体・述語の語彙表・禁止語
-            └── js-ts.md    # JSDoc / TSDoc、JS と TS の差分
+    └── docblock/       # 語彙表と言語ごとの決まりに沿って docblock を書く・整える
 ```
 
 - CLAUDE.md はプラグインに入れられないので、原則は SessionStart hook でコンテキストに注入する。
@@ -44,10 +43,30 @@ plugins/code-comments/
 ### 対象
 
 - doc は日本語で書く。
-- 言語は JS と TS。スキルは 1 つにまとめ、言語ごとの違いは references とスクリプトで分ける。
-  - TS: シグネチャに型があるので、JSDoc に型を重ねて書かない。
-  - JS: JSDoc の型を書く。
-- リポジトリ固有の規約はスキルに含めない。リポジトリに規約ファイル（例: `.docblock.md`）があれば優先して読む。
+- 言語は JS と TS。言語ごとの決まりは、言語ごとの設定ファイル（`languages/<言語>.json`）で持つ。
+- リポジトリ固有の規約はスキルに含めない。リポジトリごとの違いは、`~/.claude/ochx1306/code-comments/config.json` の `repos` で上書きする。リポジトリに置く規約ファイル（`.docblock.md`）は作らない。
+
+### docblock の決まり（TS）
+
+- summary は必須で、1 文。詳細は任意。summary・詳細・タグの 3 層にし、層の間に空行を 1 行入れる。
+- `@param` はすべての引数に書く。引数がなければ書かない。
+- `@returns` は、値を返す関数にだけ書く。`void` なら書かない。何を返すかは summary ではなく `@returns` に書く。
+- タグに型を書かない。型はシグネチャにある。
+- 値を返すかは、型の情報を使わずにソースから判定する。戻り値の型の注釈があればそれで、なければ arrow 関数の本体が式か、本体に値付きの `return` があるか（中の関数の `return` は除く）で決める。本体のない宣言は判定しない。
+- JS の決まりは、TS を試してから決める。それまでは、関数名と述語、`@returns`、タグの型を検査せず、`@param` は 1 つでも書いたらすべての引数に求める。
+
+### 関数名と述語の語彙表
+
+- 関数名の先頭の語と、summary の述語を語彙表で結び付ける。似た動詞でも、述語が決まっているのでニュアンスで悩まない。docblock の位置のずれも、述語の食い違いで見つけやすくなる。
+- 動詞の表（`vocabulary/verbs.json`）は、動詞ごとに述語と補足の組を持つ。
+  - 同じ述語を複数の動詞で使ってよい（`is`・`has` の判定する）。ただし、述語と補足の組は重ならない。補足で、どの動詞を使うかを区別する。
+  - 1 つの動詞に、辞書で意味が分かれている述語を複数持たせてよい（`build` の組み立てる・ビルドする、`read` の読み込む・読み取る）。summary の述語は、そのどれかであればよい。
+  - 述語は動詞の終止形にする。「名詞を動詞」の句は、接頭辞と表の動詞でできた動詞（`unescape` → エスケープを戻す）だけに使える。英語の接頭辞の付いた動詞は、1 語の述語で表しにくいため。
+- 名詞の表（`vocabulary/nouns.json`）は最低限にする。先頭の名詞は `without`、末尾の語は `Of`・`From` だけで、どれも述語は返す。名詞の名前は、そのつど承認で足す。
+- 動詞の三人称単数で始まる名前（`createsCommit`）は、元の動詞が表にあれば、述語を判定するにする。引数を主語にして「〜するか」を問う名前のため。
+- 大文字で始まる名前、`constructor`、getter と setter は、関数名の検査の対象にしない。
+- 表にない語は検出し、名前を変えるか、語彙表に足すかを AI がユーザーに提案する。承認されたら `scripts/vocabulary.js add` で `~/.claude/ochx1306/code-comments/vocabulary.json` に足す。足した語は、そのマシンでだけ使う。
+- 最初の語彙表は、このリポジトリと kosmogenesis の関数名の集計から作った（63 語）。
 
 ### 原則と書式
 
@@ -63,8 +82,7 @@ plugins/code-comments/
 
 ### 語彙の対策
 
-- 述語は、語彙表にある 返す / 生成する / 判定する / 設定する / 追加する / 削除する / 変換する / 投げる に限る。
-  - 「投げる」を入れるのは、例外を投げることが主な仕事の関数に、ほかに合う述語がないため。
+- 関数の summary の述語は、語彙表（`vocabulary/verbs.json`）にある述語に限る。
 - 禁止・置き換え：
   - 「〜を取得する」→「〜を返す」（取得元があるときだけ「取得する」を使う）
   - 「処理する」「実施する」「担う」「行う」は禁止（内容がわからないため）
@@ -74,7 +92,7 @@ plugins/code-comments/
   - レビューで指摘された語: 詰める / 弾く / 捨てる / 裏で / 残す / 許す / 解釈する / 出す / テンプレートに渡す / 上げる / 〜を通した値
   - 語彙表に入れない語: 取る・止める・定める・終える・控え（一般的な用法と区別できず、誤検出が多いため）
   - 文末の「〜している」→「〜する」（時系列を感じさせる。文の途中で状態を表す「〜しているため」はよい）
-- 既存の docblock の文末と述語をスクリプトで集計し、頻度表を AI に渡す（基準をこのリポジトリの実際の語彙にする）。
+- 関数名の先頭の語と docblock の述語の組は、`scripts/vocabulary.js stats` で集計できる。語彙表を見直すときに使う。
 
 ### スクリプトでの検出（差分で追加された行だけを対象にする）
 
@@ -133,7 +151,7 @@ plugins/code-comments/
 ### 次の作業
 
 - 実際のコードで試し、誤検出と見逃しを集める
-- docblock スキル（`skills/docblock/`）: 既存の docblock の語彙の集計、references
+- JS の docblock の決まり（関数名と述語、`@returns`、タグの型）
 
 ## プラグイン: `git`
 

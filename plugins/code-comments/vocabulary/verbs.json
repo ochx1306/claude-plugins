@@ -1,0 +1,193 @@
+{
+  "get": [
+    { "predicate": "返す", "note": "持っている値や、求めた値を返す" }
+  ],
+  "is": [
+    { "predicate": "判定する", "note": "状態や性質が当てはまるか" }
+  ],
+  "has": [
+    { "predicate": "判定する", "note": "持っているか、含んでいるか" }
+  ],
+  "can": [
+    { "predicate": "判定する", "note": "できるか" }
+  ],
+  "should": [
+    { "predicate": "判定する", "note": "そうすべきか" }
+  ],
+  "set": [
+    { "predicate": "設定する", "note": "値を設定する" }
+  ],
+  "add": [
+    { "predicate": "追加する", "note": "集まりに要素を加える" }
+  ],
+  "push": [
+    { "predicate": "追加する", "note": "列の末尾に要素を加える" }
+  ],
+  "append": [
+    { "predicate": "追加する", "note": "文字列やファイルの末尾に書き足す" }
+  ],
+  "delete": [
+    { "predicate": "削除する", "note": "保存しているものを消す" }
+  ],
+  "remove": [
+    { "predicate": "取り除く", "note": "集まりから要素を除く" }
+  ],
+  "to": [
+    { "predicate": "変換する", "note": "変換先の形式を名前に含む（toLabel）" }
+  ],
+  "convert": [
+    { "predicate": "変換する", "note": "変換の対象を名前に含む（convertPath）" }
+  ],
+  "from": [
+    { "predicate": "変換する", "note": "変換元の形式を名前に含む（fromBase32）" }
+  ],
+  "create": [
+    { "predicate": "作成する", "note": "新しいものを作る" }
+  ],
+  "generate": [
+    { "predicate": "生成する", "note": "規則や乱数から作り出す" }
+  ],
+  "build": [
+    { "predicate": "組み立てる", "note": "部品を組み合わせて 1 つのものにする" },
+    { "predicate": "ビルドする", "note": "ソースから成果物を作る" }
+  ],
+  "throw": [
+    { "predicate": "投げる", "note": "例外を投げる" }
+  ],
+  "check": [
+    { "predicate": "検査する", "note": "決まりに合っているかを調べる" }
+  ],
+  "inspect": [
+    { "predicate": "検査する", "note": "中身を細かく調べる" }
+  ],
+  "verify": [
+    { "predicate": "検証する", "note": "正しいことを確かめる" }
+  ],
+  "find": [
+    { "predicate": "探す", "note": "条件に合うものを探して返す" }
+  ],
+  "parse": [
+    { "predicate": "解析する", "note": "文字列を読み取って構造にする" }
+  ],
+  "read": [
+    { "predicate": "読み込む", "note": "ファイルやストリームから読む" },
+    { "predicate": "読み取る", "note": "バイト列などから順に取り出す" }
+  ],
+  "load": [
+    { "predicate": "読み込む", "note": "設定やデータを読み込んで使える形にする" }
+  ],
+  "write": [
+    { "predicate": "書き込む", "note": "出力先に書く" }
+  ],
+  "open": [
+    { "predicate": "開く", "note": "ファイルやアーカイブを読める状態にする" }
+  ],
+  "compare": [
+    { "predicate": "比較する", "note": "2 つを比べて違いを求める" }
+  ],
+  "match": [
+    { "predicate": "照合する", "note": "決まった形に合うかを調べる" }
+  ],
+  "collect": [
+    { "predicate": "集める", "note": "散らばったものを集める" }
+  ],
+  "extract": [
+    { "predicate": "抜き出す", "note": "全体から一部を取り出す" }
+  ],
+  "list": [
+    { "predicate": "一覧にする", "note": "項目を並べる" }
+  ],
+  "count": [
+    { "predicate": "数える", "note": "個数を数える" }
+  ],
+  "normalize": [
+    { "predicate": "正規化する", "note": "比較できる決まった形にそろえる" }
+  ],
+  "resolve": [
+    { "predicate": "解決する", "note": "相対パスや参照を確定させる" }
+  ],
+  "tokenize": [
+    { "predicate": "分割する", "note": "トークンに分ける" }
+  ],
+  "split": [
+    { "predicate": "分ける", "note": "区切りで分ける" }
+  ],
+  "classify": [
+    { "predicate": "分類する", "note": "種類ごとに分ける" }
+  ],
+  "group": [
+    { "predicate": "まとめる", "note": "隣り合うものを 1 つのまとまりにする" }
+  ],
+  "join": [
+    { "predicate": "連結する", "note": "区切りを入れてつなぐ" }
+  ],
+  "format": [
+    { "predicate": "整形する", "note": "決まった書式の文字列にする" }
+  ],
+  "render": [
+    { "predicate": "描画する", "note": "画面や文書の形にして出力する" }
+  ],
+  "show": [
+    { "predicate": "表示する", "note": "画面や標準出力に出す" }
+  ],
+  "serialize": [
+    { "predicate": "直列化する", "note": "構造を文字列やバイト列にする" }
+  ],
+  "encode": [
+    { "predicate": "エンコードする", "note": "文字列などを決まった符号の列にする" }
+  ],
+  "decode": [
+    { "predicate": "デコードする", "note": "符号化されたバイト列を文字列などに戻す" }
+  ],
+  "escape": [
+    { "predicate": "エスケープする", "note": "特別な意味の文字を表記に置き換える" }
+  ],
+  "unescape": [
+    { "predicate": "エスケープを戻す", "note": "エスケープした表記を元の文字に戻す" }
+  ],
+  "slugify": [
+    { "predicate": "変換する", "note": "見出しを URL に使える文字列にする" }
+  ],
+  "strip": [
+    { "predicate": "取り除く", "note": "先頭や末尾の決まった記号を除く" }
+  ],
+  "trim": [
+    { "predicate": "取り除く", "note": "前後の空白を除く" }
+  ],
+  "dedent": [
+    { "predicate": "取り除く", "note": "共通の字下げを除く" }
+  ],
+  "truncate": [
+    { "predicate": "切り詰める", "note": "決まった長さや精度で切る" }
+  ],
+  "mask": [
+    { "predicate": "置き換える", "note": "一部を目印の文字に置き換える" }
+  ],
+  "expand": [
+    { "predicate": "展開する", "note": "省略や入れ子を広げる" }
+  ],
+  "inflate": [
+    { "predicate": "展開する", "note": "圧縮したデータを元に戻す" }
+  ],
+  "sniff": [
+    { "predicate": "推定する", "note": "中身の先頭から形式を推し量る" }
+  ],
+  "scan": [
+    { "predicate": "走査する", "note": "先頭から順に読んで探す" }
+  ],
+  "run": [
+    { "predicate": "実行する", "note": "処理やコマンドを動かす" }
+  ],
+  "put": [
+    { "predicate": "格納する", "note": "キーや位置を決めて入れる" }
+  ],
+  "expect": [
+    { "predicate": "確かめる", "note": "テストで、値が期待どおりかを確かめる" }
+  ],
+  "assert": [
+    { "predicate": "確かめる", "note": "条件を満たさなければ例外を投げる" }
+  ],
+  "fail": [
+    { "predicate": "投げる", "note": "テストの失敗として例外を投げる" }
+  ]
+}
