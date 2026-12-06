@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+// 使い方: node check-comments.js [--from REV] [--staged] [--include-untracked] [--all] [パス...]
+// パスはファイルかディレクトリ。省略すると、--from の版（既定: HEAD）から変わったファイルを対象にする。
+// --staged は、作業ツリーではなくステージした内容を検査する。コミットに入らない行を検査しないため。
+// 未追跡のファイルは、パスに直接指定したものを除き、--include-untracked を付けたときだけ対象にする。
+// 既定では変更された行に関係する問題だけを報告する。--all でファイル全体を検査する。
+// 終了コード: 0 = 問題なし / 1 = 問題あり / 2 = 失敗
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const { parseArgs } = require('util');
+const { SOURCE_PATHSPECS, isSource } = require('./lib/scan');
+const { checkSource } = require('./lib/checks');
+const { changedLinesFromGit } = require('./lib/added-lines');
+
+const MAX_BUFFER = 1024 * 1024 * 1024;
+
+/**
+ * 検出結果を 1 件 1 行の文字列に変換する
+ *
+ * @param {string} filePath
+ * @param {{line: number, rule: string, message: string}[]} findings
+ * @returns {string[]}
+ */
+function formatFindings(filePath, findings) {
+  return findings.map((f) => `${filePath}:${f.line} [${f.rule}] ${f.message}`);
+}
+
+/**
+ * git を実行して NUL 区切りの出力を配列に変換する
+ *
+ * @param {string[]} args
+ * @param {string} cwd
+ * @returns {string[]}
+ */
+function gitList(args, cwd) {
+  const output = execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] });
+  return output.split('\0').filter(Boolean);
+}
+
+/**
+ * 版から変わったファイルの絶対パスを返す
+ *
+ * @param {string} from
+ * @param {{staged: boolean, includeUntracked: boolean}} options staged のときは、未追跡のファイルを対象にしない
+ * @returns {string[]}
+ */
+function changedFiles(from, { staged, includeUntracked }) {
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const changed = gitList(['diff', '--no-ext-diff', '--name-only', '--diff-filter=d', '-z', ...(staged ? ['--cached'] : []), from, '--', ...SOURCE_PATHSPECS], root);
+  const untracked = includeUntracked && !staged ? gitList(['ls-files', '--others', '--exclude-standard', '-z', '--', ...SOURCE_PATHSPECS], root) : [];
+  return [...changed, ...untracked].map((name) => path.join(root, name));
+}
+
+/**
+ * 指定されたパスを検査するファイルの絶対パスに変換する
+ *
+ * ディレクトリは git の管理下のファイルに展開する。未追跡のファイルは includeUntracked のときだけ加える。
+ *
+ * @param {string[]} paths
+ * @param {{staged: boolean, includeUntracked: boolean}} options staged のときは、ステージした内容にあるファイルに展開する
+ * @returns {string[]}
+ * @throws {Error} パスが見つからないとき
+ */
+function expandPaths(paths, { staged, includeUntracked }) {
+  const files = [];
+  for (const p of paths) {
+    const resolved = path.resolve(p);
+    if (!fs.existsSync(resolved)) throw new Error(`見つからない: ${p}`);
+    if (fs.statSync(resolved).isDirectory()) {
+      const others = includeUntracked && !staged ? ['--others', '--exclude-standard'] : [];
+      const names = gitList(['ls-files', '--cached', ...others, '-z', '--', ...SOURCE_PATHSPECS], resolved);
+      // ステージした内容は git から読むため、作業ツリーで消したファイルも検査できる
+      files.push(...names.map((name) => path.join(resolved, name)).filter((f) => staged || fs.existsSync(f)));
+    } else if (isSource(resolved)) {
+      files.push(resolved);
+    }
+  }
+  return files;
+}
+
+/**
+ * ステージした内容にあるファイルの中身を返す
+ *
+ * @param {string} file 絶対パス
+ * @returns {string}
+ * @throws {Error} ステージした内容にファイルがないとき
+ */
+function readStaged(file) {
+  try {
+    return execFileSync('git', ['show', `:./${path.basename(file)}`], { cwd: path.dirname(file), encoding: 'utf8', maxBuffer: MAX_BUFFER, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    throw Object.assign(new Error('ステージした内容にない'), { notStaged: true });
+  }
+}
+
+if (require.main === module) {
+  try {
+    const { values, positionals } = parseArgs({
+      allowPositionals: true,
+      options: {
+        all: { type: 'boolean', default: false },
+        from: { type: 'string', default: 'HEAD' },
+        staged: { type: 'boolean', default: false },
+        'include-untracked': { type: 'boolean', default: false },
+      },
+    });
+    if (positionals.length === 0 || !values.all) {
+      try {
+        execFileSync('git', ['rev-parse', '--verify', '--quiet', `${values.from}^{commit}`], { stdio: 'ignore' });
+      } catch {
+        // リポジトリの外のファイルは差分がなく、全体を検査するため、パスの指定があれば続ける
+        if (positionals.length === 0 || values.from !== 'HEAD') throw new Error(`版が見つからない: ${values.from}`);
+      }
+    }
+    const options = { staged: values.staged, includeUntracked: values['include-untracked'] };
+    const files = positionals.length === 0 ? changedFiles(values.from, options) : expandPaths(positionals, options);
+    let count = 0;
+    let failed = 0;
+    for (const file of files) {
+      const label = path.relative(process.cwd(), file).split(path.sep).join('/');
+      // 1 つのファイルの失敗で全体を止めず、どのファイルで失敗したかを示して残りを検査する
+      try {
+        const changed = values.all ? null : changedLinesFromGit(file, values.from, options);
+        const source = values.staged ? readStaged(file) : fs.readFileSync(file, 'utf8');
+        const findings = checkSource(source, changed && changed.added, changed ? changed.nearDeletion : undefined);
+        formatFindings(label, findings).forEach((l) => console.log(l));
+        count += findings.length;
+      } catch (e) {
+        console.error(`${label}: 検査に失敗した: ${e.notStaged ? e.message : e.stack || e.message}`);
+        failed++;
+      }
+    }
+    console.log(`${files.length} ファイル: 問題 ${count} 件${failed > 0 ? `、検査の失敗 ${failed} 件` : ''}`);
+    process.exitCode = failed > 0 ? 2 : count > 0 ? 1 : 0;
+  } catch (e) {
+    console.error(e.stderr && e.stderr.length > 0 ? e.stderr.toString().trim() : e.message);
+    process.exitCode = 2;
+  }
+}
+
+module.exports = { formatFindings };

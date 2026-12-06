@@ -1,0 +1,28 @@
+{
+  "name": "ochx1306",
+  "owner": {
+    "name": "ochx1306"
+  },
+  "plugins": [
+    {
+      "name": "code-comments",
+      "source": "./plugins/code-comments",
+      "description": "コメントと docblock の原則を常に適用し、追加したコメントの問題を検出する"
+    },
+    {
+      "name": "markdown",
+      "source": "./plugins/markdown",
+      "description": "Markdown を記法ルールに沿って書き、レビューする"
+    },
+    {
+      "name": "git",
+      "source": "./plugins/git",
+      "description": "コミットの粒度とメッセージを検査し、保護ブランチへのコミットやマージを確認する"
+    },
+    {
+      "name": "instructions",
+      "source": "./plugins/instructions",
+      "description": "どの環境とリポジトリでも守らせる作業の指示を、毎セッションのコンテキストに注入する"
+    }
+  ]
+}

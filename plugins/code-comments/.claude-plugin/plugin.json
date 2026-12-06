@@ -1,0 +1,7 @@
+{
+  "name": "code-comments",
+  "description": "コメントと docblock の原則を常に適用し、追加したコメントの問題を検出する",
+  "author": {
+    "name": "ochx1306"
+  }
+}
