@@ -189,14 +189,19 @@ function findMissingSpaces(line) {
  * 「：」で終わる項目は下位のリストを導く見出しの役割なので、比べる対象から外す。
  *
  * @param {{line: number, end: string}[]} items 同じリストの項目
- * @param {(line: number, rule: string, message: string) => void} add
+ * @param {(line: number, rule: string, message: string, related?: number[]) => void} add
  */
 function checkListPeriods(items, add) {
   const targets = items.filter((item) => !/[:：]$/.test(item.end));
   const withPeriod = targets.filter((item) => item.end.endsWith('。'));
   if (withPeriod.length === 0 || withPeriod.length === targets.length) return;
   const without = targets.filter((item) => !item.end.endsWith('。')).map((item) => item.line);
-  add(items[0].line, 'list-period', `同じリストで文末の「。」が混ざっている（「。」なし: ${without.join(', ')} 行目）。文なら「。」を付け、体言止めなら付けない`);
+  add(
+    items[0].line,
+    'list-period',
+    `同じリストで文末の「。」が混ざっている（「。」なし: ${without.join(', ')} 行目）。文なら「。」を付け、体言止めなら付けない`,
+    items.map((item) => item.line),
+  );
 }
 
 /**
@@ -304,13 +309,14 @@ function decode(text) {
  *
  * @param {string} source
  * @param {{noH1?: boolean, filePath?: string}} [options] noH1: タイトルを本文と別に持つ文書として、H1 をすべて検出する。filePath: 相対リンクの基準にするファイル
- * @returns {{line: number, rule: string, message: string}[]}
+ * @returns {{line: number, rule: string, message: string, related?: number[]}[]} related は、line のほかに検出結果に関わる行
  */
 function checkMarkdown(source, options = {}) {
   const lines = source.split(/\r?\n/);
   const findings = [];
-  const add = (line, rule, message) => findings.push({ line, rule, message });
+  const add = (line, rule, message, related) => findings.push(related ? { line, rule, message, related } : { line, rule, message });
   let prevLevel = 1;
+  let prevHeadingLine = 0;
   let headingCount = 0;
   // frontmatter は本文ではないため検査しない。タイトルは frontmatter が持つので、本文の H1 は認めない
   const frontmatterEnd = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
@@ -361,10 +367,11 @@ function checkMarkdown(source, options = {}) {
     if (level === 4) add(line, 'h4', '#### を使っている。同じ構成の項目を並べる場合か確認する');
     if (level >= 5) add(line, 'h5', `${'#'.repeat(level)} を使っている。#### までにし、足りなければ文書の分割を検討する`);
     if (level >= 2 && level > prevLevel + 1) {
-      add(line, 'heading-skip', `見出しのレベルが ${'#'.repeat(prevLevel)} から ${'#'.repeat(level)} に飛んでいる`);
+      add(line, 'heading-skip', `見出しのレベルが ${'#'.repeat(prevLevel)} から ${'#'.repeat(level)} に飛んでいる`, prevHeadingLine ? [prevHeadingLine] : []);
     }
     if (level) {
       prevLevel = level;
+      prevHeadingLine = line;
       headingCount += 1;
     }
 
