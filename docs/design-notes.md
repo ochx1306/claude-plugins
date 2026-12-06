@@ -134,7 +134,7 @@ plugins/code-comments/
 
 ## プラグイン: `git`
 
-- 保護ブランチへのコミットは PreToolUse hook（`scripts/guard-commit.js`）で確認する。完全には禁止しない。スキルの指示ではなく hook の `ask` にしたのは、AI が確認を飛ばせないようにするため。
+- 保護ブランチへのコミットは、実行する前に PreToolUse hook（`scripts/guard-commit.js`）でユーザーの確認を求める。完全には禁止しない。スキルの指示ではなく hook の `ask` にしたのは、AI が確認を飛ばせないようにするため。
 - 設定は `~/.claude/git.json` に置き、各リポジトリにはコミットしない。`repos` の `path` でリポジトリごとに切り替える（書き方は `skills/commit/SKILL.md`）。保護ブランチは未設定なら確認しない。
 - `commit` スキル（`/git:commit`）: 今は対話モードだけ。
   - スキルを通さない `git commit` は hook が拒否する。`commit.js check` がメッセージとステージ内容のハッシュを `.git/claude-commit-check.json` に記録し、hook が一致を確かめる。検査のあとの変更を防ぐため、`git commit -F <ファイル>` を単独で実行する形だけを通す。
