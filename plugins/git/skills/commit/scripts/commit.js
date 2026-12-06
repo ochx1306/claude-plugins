@@ -4,11 +4,13 @@
 //     ステージ内容と未追跡ファイルの状況、適用される設定を JSON で出力する
 //   node commit.js check --message <ファイル> [--amend]
 //     メッセージとステージ内容を検査し、結果を JSON で出力する。errors がなければ記録を残し、hook が git commit を通す
+//   node commit.js review --message <ファイル> --verdict pass|fail
+//     自動モードで、warnings をサブエージェントがレビューした結果を記録に追加する
 const fs = require('fs');
 const path = require('path');
 const { loadConfig } = require('../../../scripts/lib/config');
 const { git, gitPaths, repoRoot, currentBranch, operationInProgress, indexTree } = require('../../../scripts/lib/git');
-const { hashFile, addRecord, deleteRecord } = require('../../../scripts/lib/commit-record');
+const { hashFile, addRecord, deleteRecord, getRecord } = require('../../../scripts/lib/commit-record');
 const { getFormat, checkMessage } = require('./lib/message');
 
 const SENSITIVE = /(^|\/)(\.env(?!\.(example|sample|template)$)(\.[^/]+)?|id_rsa|id_ed25519|credentials[^/]*|secrets?[^/]*|[^/]+\.(pem|key|p12|pfx))$/i;
@@ -53,6 +55,8 @@ function getStatus(root) {
     configError: config.error || format.error,
     format: format.regex ? format.regex.source : null,
     ignoredPaths: config.commit.ignoredPaths,
+    auto: config.commit.auto,
+    autoBlockers: config.commit.auto ? autoBlockers(root, config, branch) : [],
     staged,
     stagedSignals: classifyPaths(staged, config.commit.ignoredPaths),
     unstaged: gitPaths(['diff', '--name-only', '-z'], root),
@@ -63,18 +67,40 @@ function getStatus(root) {
 }
 
 /**
+ * 自動モードでコミットできない状況の理由を返す
+ *
+ * どれもメッセージやステージを直しても解消しないため、自動モードではコミットせずに終える。
+ *
+ * @param {string} root
+ * @param {{protectedBranches: string[]}} config
+ * @param {string|null} branch
+ * @returns {string[]}
+ */
+function autoBlockers(root, config, branch) {
+  const blockers = [];
+  if (operationInProgress(root)) blockers.push(`${operationInProgress(root)} の途中`);
+  if (branch === null) blockers.push('HEAD がブランチを指していない');
+  if (config.protectedBranches.includes(branch)) blockers.push(`${branch} は保護ブランチ`);
+  return blockers;
+}
+
+/**
  * メッセージとステージ内容の問題を返す
+ *
+ * errors はコミットを止める。warnings は人が見るべき問題の可能性で、自動モードではサブエージェントにレビューさせる。notes は誤検出を含み、AI が自分で見直す。
  *
  * @param {string} root
  * @param {string} message
  * @param {boolean} amend
- * @returns {{errors: string[], warnings: string[], staged: string[], unstaged: string[], untracked: string[], tree: string|null}}
+ * @returns {{auto: boolean, errors: string[], warnings: string[], notes: string[], staged: string[], unstaged: string[], untracked: string[], tree: string|null}}
  */
 function inspect(root, message, amend) {
   const config = loadConfig(root);
+  const { auto } = config.commit;
   const staged = gitPaths(['diff', '--cached', '--name-only', '--no-renames', '-z'], root);
   const untracked = gitPaths(['ls-files', '--others', '--exclude-standard', '-z'], root);
-  const { errors, warnings } = checkMessage(message, { commit: config.commit, untrackedPaths: untracked });
+  const { errors, notes } = checkMessage(message, { commit: config.commit, untrackedPaths: untracked });
+  const warnings = [];
   const signals = classifyPaths(staged, config.commit.ignoredPaths);
   const tree = indexTree(root);
 
@@ -83,19 +109,27 @@ function inspect(root, message, amend) {
   if (staged.length === 0 && !amend) errors.push('ステージされたファイルがない');
   if (signals.ignored.length > 0) errors.push(`コミットしない資料がステージされている: ${signals.ignored.join(', ')}`);
 
-  if (operationInProgress(root)) warnings.push(`${operationInProgress(root)} の途中`);
-  if (currentBranch(root).branch === null) warnings.push('HEAD がブランチを指していない');
+  // 手動のモードではユーザーが承認の前に判断できるため、警告にとどめる
+  if (auto) {
+    errors.push(...autoBlockers(root, config, currentBranch(root).branch).map((reason) => `自動モードでコミットできない: ${reason}`));
+    if (amend) errors.push('自動モードでコミットできない: --amend は使わない');
+  } else {
+    if (operationInProgress(root)) warnings.push(`${operationInProgress(root)} の途中`);
+    if (currentBranch(root).branch === null) warnings.push('HEAD がブランチを指していない');
+  }
   if (signals.sensitive.length > 0) warnings.push(`機密の可能性があるファイルがステージされている: ${signals.sensitive.join(', ')}`);
   if (signals.gitignore.length > 0 && staged.length > signals.gitignore.length) warnings.push('.gitignore の変更と他の変更が同じコミットにある');
   if (signals.generated.length > 0 && staged.length > signals.generated.length) warnings.push(`生成物やロックファイルと実装の変更が同じコミットにある: ${signals.generated.join(', ')}`);
   if (staged.length >= config.commit.maxFiles) warnings.push(`ファイル数が ${config.commit.maxFiles} 以上（${staged.length}）`);
-  if (amend && git(['branch', '-r', '--contains', 'HEAD'], root).stdout.trim() !== '') {
+  if (!auto && amend && git(['branch', '-r', '--contains', 'HEAD'], root).stdout.trim() !== '') {
     warnings.push('push 済みのコミットを --amend しようとしている');
   }
 
   return {
+    auto,
     errors,
     warnings,
+    notes,
     staged,
     unstaged: gitPaths(['diff', '--name-only', '-z'], root),
     untracked,
@@ -127,7 +161,7 @@ function getAmendedFileCount(root) {
 function runCheck(root, messageFile, amend) {
   deleteRecord(root);
   const messageHash = hashFile(messageFile);
-  if (messageHash === null) return { ok: false, errors: [`${messageFile} を読めない`], warnings: [] };
+  if (messageHash === null) return { ok: false, errors: [`${messageFile} を読めない`], warnings: [], notes: [] };
 
   const message = fs.readFileSync(messageFile, 'utf8');
   const { tree, ...result } = inspect(root, message, amend);
@@ -139,22 +173,62 @@ function runCheck(root, messageFile, amend) {
       amend,
       title: message.split(/\r?\n/)[0],
       fileCount: amend ? getAmendedFileCount(root) : result.staged.length,
+      auto: result.auto,
       warnings: result.warnings,
+      notes: result.notes,
+      review: null,
     });
   }
   return { ok, message, ...result };
 }
 
+/**
+ * サブエージェントのレビューの結果を検査の記録に追加する
+ *
+ * 検査のあとでメッセージかステージ内容が変わっていれば、レビューした内容と違うため記録しない。
+ *
+ * @param {string} root
+ * @param {string} messageFile
+ * @param {string} verdict pass か fail
+ * @returns {object}
+ */
+function runReview(root, messageFile, verdict) {
+  if (!['pass', 'fail'].includes(verdict)) return { ok: false, errors: ['--verdict は pass か fail にする'] };
+  const record = getRecord(root);
+  if (record === null) return { ok: false, errors: ['検査の記録がない。先に check を実行する'] };
+  if (hashFile(messageFile) !== record.messageHash || indexTree(root) !== record.tree) {
+    return { ok: false, errors: ['メッセージかステージ内容が検査のあとで変わっている。check からやり直す'] };
+  }
+  addRecord(root, { ...record, review: { verdict } });
+  return { ok: true, verdict };
+}
+
 const [subcommand, ...args] = process.argv.slice(2);
+
+/**
+ * オプションの値を返す
+ *
+ * @param {string} name
+ * @returns {string|undefined} オプションがなければ undefined
+ */
+function optionValue(name) {
+  return args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
+}
+
 const root = repoRoot(process.cwd());
 let output;
 if (root === null) {
-  output = { ok: false, errors: ['git リポジトリの中で実行する'], warnings: [] };
+  output = { ok: false, errors: ['git リポジトリの中で実行する'] };
 } else if (subcommand === 'status') {
   output = getStatus(root);
-} else if (subcommand === 'check' && args.includes('--message') && args[args.indexOf('--message') + 1]) {
-  output = runCheck(root, path.resolve(args[args.indexOf('--message') + 1]), args.includes('--amend'));
+} else if (subcommand === 'check' && optionValue('--message')) {
+  output = runCheck(root, path.resolve(optionValue('--message')), args.includes('--amend'));
+} else if (subcommand === 'review' && optionValue('--message') && optionValue('--verdict')) {
+  output = runReview(root, path.resolve(optionValue('--message')), optionValue('--verdict'));
 } else {
-  output = { ok: false, errors: ['使い方: commit.js status | commit.js check --message <ファイル> [--amend]'], warnings: [] };
+  output = {
+    ok: false,
+    errors: ['使い方: commit.js status | commit.js check --message <ファイル> [--amend] | commit.js review --message <ファイル> --verdict pass|fail'],
+  };
 }
 process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);

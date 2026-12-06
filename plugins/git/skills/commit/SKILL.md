@@ -1,8 +1,8 @@
 ---
 name: commit
-description: git のコミットを作成する。「コミットして」「コミットを分けて」「メッセージを考えて」と言われたとき、変更をコミットするとき、--amend でメッセージを直すときに使う。スキルの検査を通らない git commit は hook が拒否する。粒度の判定、メッセージの作成と検査、対象ファイルの確認を行う。
+description: git のコミットを作成する。「コミットして」「コミットを分けて」「メッセージを考えて」と言われたとき、変更をコミットするとき、--amend でメッセージを直すときに使う。スキルの検査を通らない git commit は hook が拒否する。粒度の判定、メッセージの作成と検査、対象ファイルの確認を行う。設定で自動モードにしたリポジトリでは、ユーザーに確認せずにコミットまで進める。
 argument-hint: "[粒度の指定]"
-allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/commit.js" *), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git show *), Bash(git add *)
+allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/commit.js" *), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git show *), Bash(git add *), Bash(git restore --staged *)
 ---
 
 ## 目的
@@ -33,6 +33,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/commit.js" status
 | `format` | タイトルの書式。`null` なら書式の指定はない |
 | `recentSubjects` | 既存のメッセージの言語と文体。これに合わせる |
 | `configError` | 設定の問題。あればユーザーに伝えて止まる |
+| `auto`、`autoBlockers` | 自動モードか、自動モードでコミットできない状況か。`auto` が `true` なら「自動モード」の節に従う |
 
 中身は `git diff` と `git diff --cached` で読む。
 
@@ -91,7 +92,8 @@ node "${CLAUDE_SKILL_DIR}/scripts/commit.js" check --message <メッセージの
 結果の扱いは次のとおり。
 
 - `errors`: すべて直して検査し直す。`ok` が `true` になるまでコミットできない。
-- `warnings`: 誤検出を含む。内容を確認し、問題があるものだけ直す。残すものは、次の手順でユーザーに理由を伝える。
+- `warnings`: 人が見るべき問題の可能性。内容を確認し、問題があるものは直す。残すものは、次の手順でユーザーに理由を伝える。自動モードでは、サブエージェントにレビューさせる（→「自動モード」）。
+- `notes`: 誤検出を含む。内容を確認し、問題があるものだけ直す。残すものは、次の手順で理由を伝える。
 - `staged`、`unstaged`、`untracked`: 入れるはずのファイルが `staged` にあり、余計なファイルがないことを確認する。新しいファイルの入れ忘れに注意する。
 
 スクリプトで判定できない次の点は、AI が確認する。
@@ -106,7 +108,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/commit.js" check --message <メッセージの
 
 - `check` の結果の `message` の全文（コードブロックで、省略も要約もしない）
 - `staged` のファイルの一覧
-- 残した `warnings` とその理由
+- 残した `warnings` と `notes`、その理由
 
 確認ダイアログには、メッセージのファイルのパスしか表示されない。そのため、ユーザーはこの表示を読んで判断する。実行すると出るダイアログをユーザーの承認とし、チャットでの返事は待たない。
 
@@ -120,6 +122,52 @@ git commit -F <メッセージのファイル>
 - 複数のコミットに分けるときは、コミットごとに手順 4 と 5 を繰り返す。
 
 実行後は `git log --oneline -3` で結果を報告する。
+
+## 自動モード
+
+設定の `commit.auto` が `true` のリポジトリでは、`status` の `auto` が `true` になる。無人で実行する前提で、ユーザーに確認せずに手順を進める。hook も、承認を挟まずにコミットを通す。手順は通常と同じで、次の点だけが違う。
+
+- `autoBlockers` があれば、コミットせずに理由を報告して終える。保護ブランチ、merge や rebase の途中、HEAD がブランチを指していない状況は、メッセージやステージを直しても解消しないため。
+- ユーザーに確認する場面（粒度の分割案、判断できない未追跡ファイル）でも、確認せずに自分で決める。粒度に迷ったら小さく分け、判断できない未追跡ファイルはコミットしない。決めたことと理由は、最後の報告に書く。
+- `--amend` は使わない。
+- `git commit -F` は、手順 5 の提示をせずに実行する。
+
+`check` の結果は、次のように扱う。
+
+| 結果 | 対応 |
+|---|---|
+| `errors` | メッセージ、ステージ、ファイルの中身を直して、`check` からやり直す。「自動モードでコミットできない」で始まるものは直せないため、コミットせずに報告して終える。同じ `errors` が 3 回続いたときも、直せないものとして終える |
+| `warnings` | 新しく起動したサブエージェントにレビューを頼む（下記）。結果を `commit.js review` で記録する。`fail` なら指摘に沿って直し、`check` からやり直す |
+| `notes` | 自分で見直し、直すか、残す理由を報告に書く |
+
+`warnings` が残ったまま、レビューの記録がない `git commit` は、hook が拒否する。
+
+```sh
+node "${CLAUDE_SKILL_DIR}/scripts/commit.js" review --message <メッセージのファイル> --verdict pass
+```
+
+### サブエージェントへのレビューの依頼
+
+サブエージェントはフォークせず、新しく起動する。会話の文脈を持たない目で見させるため。プロンプトには次のものを書く。
+
+- `check` の結果の `message` の全文
+- `git diff --cached` の出力
+- `warnings` の各項目
+
+頼むことは、`warnings` の項目ごとに、このコミットに入れてよいかを判定し、根拠として差分の該当箇所を引用することと、メッセージが差分の内容と合っているかを見ること。最後に、全体の判定を `pass` か `fail` で返させ、`fail` なら直し方を添えさせる。
+
+`fail` のときに直してよいのは、ステージから外す（`git restore --staged <パス>`）、コミットを分ける、ファイルの中身を直す、の 3 つ。
+
+### 報告
+
+すべてのコミットのあとに、次の内容をまとめて報告する。
+
+- コミットごとの `message` の全文と、対象のファイルの一覧
+- `warnings` とレビューの結果、レビューを受けて直したこと
+- 残した `notes` とその理由
+- 確認せずに自分で決めたこと（粒度の分け方、コミットしなかった未追跡ファイル）と、その理由
+- コミットせずに終えたときは、その理由
+- 取り消し方（`git reset --soft HEAD~<コミットの数>`）
 
 ## 拒否されたとき
 
@@ -148,6 +196,7 @@ merge や rebase の途中でコンフリクトを解消したあとのコミッ
 |---|---|---|
 | `protectedBranches` | コミットやマージの前に確認するブランチ | `[]` |
 | `commit.enforce` | スキルを通さない `git commit` と、対象を明示しない `git add` を拒否する | `true` |
+| `commit.auto` | 自動モードにする。ユーザーに確認せずにコミットまで進め、hook も承認を挟まない | `false` |
 | `commit.format` | タイトルの書式。`none`、`conventional` | `none` |
 | `commit.pattern` | タイトルの書式の正規表現。`format` より優先する | `null` |
 | `commit.ignoredPaths` | コミットしない資料のパスの前方一致。ステージとメッセージからの参照を拒否する | `[]` |

@@ -6,6 +6,7 @@ const path = require('path');
 const CONFIG_PATH = path.join(os.homedir(), '.claude', 'ochx1306', 'git', 'config.json');
 const DEFAULT_COMMIT = {
   enforce: true,
+  auto: false,
   format: 'none',
   pattern: null,
   ignoredPaths: [],
@@ -72,11 +73,12 @@ function loadConfig(repoRoot) {
   if (!Array.isArray(protectedBranches)) {
     return { ...defaults, error: `${CONFIG_PATH} の protectedBranches は配列にする` };
   }
-  return {
-    protectedBranches,
-    commit: { ...DEFAULT_COMMIT, ...parsed.commit, ...rule.commit },
-    error: null,
-  };
+  const commit = { ...DEFAULT_COMMIT, ...parsed.commit, ...rule.commit };
+  // 自動モードは確認を省くため、true と書いたときだけ有効にする
+  if (typeof commit.auto !== 'boolean') {
+    return { ...defaults, error: `${CONFIG_PATH} の commit.auto は true か false にする` };
+  }
+  return { protectedBranches, commit, error: null };
 }
 
 module.exports = { CONFIG_PATH, loadConfig };

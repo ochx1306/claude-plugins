@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse(Bash|PowerShell) hook。コミットを作る git コマンドを次のように止める。
 // - commit スキルの検査を通っていない git commit と、対象ファイルを明示しない git add を拒否する
-// - 検査を通った git commit は、ユーザーの承認を挟んでから実行させる
+// - 検査を通った git commit は、ユーザーの承認を挟んでから実行させる。自動モードでは承認を挟まずに通す
 // - 保護ブランチでの操作とブランチを判定できない操作も、実行する前にユーザーの確認を求める
 const fs = require('fs');
 const os = require('os');
@@ -213,10 +213,13 @@ function parseCommitArgs(args) {
 /**
  * git commit が検査の記録と一致するかを判定する
  *
+ * 自動モードは、検査の時点と実行の時点の両方で設定が有効なときだけ、承認を挟まずに通す。
+ *
  * @param {{args: string[], dir: string|null, sole: boolean}} commit
- * @returns {{denied: string}|{approval: string}}
+ * @param {{commit: {auto: boolean}}} config
+ * @returns {{denied: string}|{approval: string}|{allowed: string}}
  */
-function verifySkillCommit(commit) {
+function verifySkillCommit(commit, config) {
   if (repoRoot(commit.dir) === null) return { denied: `コミットするリポジトリを判定できない。${SKILL_GUIDE}` };
   if (!commit.sole) return { denied: `git commit を他のコマンドと続けて実行できない。${SKILL_GUIDE}` };
 
@@ -235,6 +238,16 @@ function verifySkillCommit(commit) {
   }
   if (amend !== record.amend) return { denied: `--amend の有無が検査と違う。${SKILL_GUIDE}` };
 
+  if (record.auto && config.commit.auto) {
+    const verdict = (record.review || {}).verdict;
+    if (record.warnings.length > 0 && verdict === 'fail') {
+      return { denied: `サブエージェントのレビューで問題ありとされた。直して check からやり直す: ${record.warnings.join(' / ')}` };
+    }
+    if (record.warnings.length > 0 && verdict !== 'pass') {
+      return { denied: `warnings があるのに、サブエージェントのレビューの記録がない。commit.js review で記録する: ${record.warnings.join(' / ')}` };
+    }
+    return { allowed: `自動モードのコミット: ${record.title}（${record.fileCount} ファイル）` };
+  }
   const warnings = record.warnings.length > 0 ? ` / 警告: ${record.warnings.join(' / ')}` : '';
   return { approval: `コミットの承認: ${record.title}（${record.fileCount} ファイル）${warnings}` };
 }
@@ -268,6 +281,7 @@ if (typeof command !== 'string') process.exit(0);
 const { commits, bulkAdds } = findTargets(command, input.cwd || process.cwd());
 const denials = [];
 const confirmations = [];
+const allowances = [];
 
 for (const { dir } of bulkAdds) {
   if (loadConfig(repoRoot(dir)).commit.enforce) {
@@ -279,22 +293,24 @@ for (const commit of commits) {
   const config = loadConfig(repoRoot(commit.dir));
   // 進行中の操作を完了するコミットのメッセージは git が用意するため、スキルを通さない
   if (commit.subcommand === 'commit' && config.commit.enforce && operationInProgress(commit.dir) === null) {
-    const result = verifySkillCommit(commit);
+    const result = verifySkillCommit(commit, config);
     if (result.denied) denials.push(result.denied);
+    else if (result.allowed) allowances.push(result.allowed);
     else confirmations.push(result.approval);
   }
   const reason = protectionReason(commit, config);
   if (reason) confirmations.push(reason);
 }
 
-if (denials.length === 0 && confirmations.length === 0) process.exit(0);
+if (denials.length === 0 && confirmations.length === 0 && allowances.length === 0) process.exit(0);
+const reasons = denials.length > 0 ? denials : confirmations.length > 0 ? confirmations : allowances;
 
 process.stdout.write(
   JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
-      permissionDecision: denials.length > 0 ? 'deny' : 'ask',
-      permissionDecisionReason: [...new Set(denials.length > 0 ? denials : confirmations)].join(' / '),
+      permissionDecision: denials.length > 0 ? 'deny' : confirmations.length > 0 ? 'ask' : 'allow',
+      permissionDecisionReason: [...new Set(reasons)].join(' / '),
     },
   })
 );

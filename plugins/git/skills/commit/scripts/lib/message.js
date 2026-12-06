@@ -60,15 +60,15 @@ function findFileLikeNames(text) {
 /**
  * コミットメッセージの問題を返す
  *
- * errors はコミットを止める機械的な違反。warnings は誤検出を含むため、AI が内容を見て判断する。
+ * errors はコミットを止める機械的な違反。notes は誤検出を含むため、AI が内容を見て判断する。
  *
  * @param {string} message
  * @param {{commit: object, untrackedPaths: string[]}} options
- * @returns {{errors: string[], warnings: string[]}}
+ * @returns {{errors: string[], notes: string[]}}
  */
 function checkMessage(message, { commit, untrackedPaths }) {
   const errors = [];
-  const warnings = [];
+  const notes = [];
   const lines = message.replace(/\s+$/, '').split(/\r?\n/);
   const title = lines[0] || '';
   const titleBody = title.replace(TITLE_PREFIX, '');
@@ -86,18 +86,18 @@ function checkMessage(message, { commit, untrackedPaths }) {
   else if (format.regex && !format.regex.test(title)) errors.push(`タイトルが書式に合わない: ${format.regex.source}`);
 
   if ([...titleBody].length > commit.titleMaxLength) {
-    warnings.push(`タイトルが ${commit.titleMaxLength} 文字を超えている`);
+    notes.push(`タイトルが ${commit.titleMaxLength} 文字を超えている`);
   }
 
   const content = contentLines(lines.join('\n')).join('\n');
   for (const word of vocabulary.history) {
-    if (content.includes(word)) warnings.push(`経緯を書いている可能性がある語: ${word}`);
+    if (content.includes(word)) notes.push(`経緯を書いている可能性がある語: ${word}`);
   }
   for (const word of vocabulary.externalReferences) {
-    if (content.includes(word)) warnings.push(`リポジトリにないものを参照している可能性がある語: ${word}`);
+    if (content.includes(word)) notes.push(`リポジトリにないものを参照している可能性がある語: ${word}`);
   }
   for (const phrase of new Set(content.match(EXTERNAL_DOCUMENT) || [])) {
-    warnings.push(`リポジトリにないものを参照している可能性がある語: ${phrase}`);
+    notes.push(`リポジトリにないものを参照している可能性がある語: ${phrase}`);
   }
 
   // .xlsx や Node.js のようなファイルでない語を拾わないよう、未追跡のファイルに実際にある名前だけを警告する
@@ -107,11 +107,11 @@ function checkMessage(message, { commit, untrackedPaths }) {
     const ignored = commit.ignoredPaths.some((p) => normalized.startsWith(p));
     if (ignored) errors.push(`コミットしない資料を参照している: ${name}`);
     else if (untrackedPaths.includes(normalized) || untrackedNames.has(normalized) || untrackedPaths.some((p) => p.startsWith(`${normalized}/`))) {
-      warnings.push(`追跡されていないファイルを参照している: ${name}`);
+      notes.push(`追跡されていないファイルを参照している: ${name}`);
     }
   }
 
-  return { errors, warnings };
+  return { errors, notes };
 }
 
 module.exports = { getFormat, checkMessage };
