@@ -11,7 +11,6 @@ const { git, gitPaths, repoRoot, currentBranch, operationInProgress, indexTree }
 const { hashFile, addRecord, deleteRecord } = require('../../../scripts/lib/commit-record');
 const { getFormat, checkMessage } = require('./lib/message');
 
-const ISSUE_KEY = /(?<![A-Za-z0-9])[A-Z][A-Z0-9_]*-[0-9]+(?![0-9])/g;
 const SENSITIVE = /(^|\/)(\.env(?!\.(example|sample|template)$)(\.[^/]+)?|id_rsa|id_ed25519|credentials[^/]*|secrets?[^/]*|[^/]+\.(pem|key|p12|pfx))$/i;
 const GENERATED = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|dist\/|build\/|vendor\/|[^/]+\.min\.(js|css)$)/;
 // git の空のツリーのハッシュ。親のないコミットの比較先に使う
@@ -31,25 +30,6 @@ function classifyPaths(paths, ignoredPaths) {
     ignored: paths.filter((p) => ignoredPaths.some((i) => p.startsWith(i))),
     gitignore: paths.filter((p) => path.posix.basename(p) === '.gitignore'),
   };
-}
-
-/**
- * ブランチ名と資料のディレクトリから、課題キーの候補を返す
- *
- * @param {string} root
- * @param {string|null} branch
- * @param {string[]} ignoredPaths
- * @returns {{branch: string[], directories: string[]}}
- */
-function findIssueKeys(root, branch, ignoredPaths) {
-  const directories = ignoredPaths.flatMap((dir) => {
-    try {
-      return fs.readdirSync(path.join(root, dir)).filter((name) => (name.match(ISSUE_KEY) || [])[0] === name);
-    } catch {
-      return [];
-    }
-  });
-  return { branch: (branch || '').match(ISSUE_KEY) || [], directories };
 }
 
 /**
@@ -73,7 +53,6 @@ function getStatus(root) {
     configError: config.error || format.error,
     format: format.regex ? format.regex.source : null,
     ignoredPaths: config.commit.ignoredPaths,
-    issueKeys: config.commit.format === 'issue-key' ? findIssueKeys(root, branch, config.commit.ignoredPaths) : null,
     staged,
     stagedSignals: classifyPaths(staged, config.commit.ignoredPaths),
     unstaged: gitPaths(['diff', '--name-only', '-z'], root),

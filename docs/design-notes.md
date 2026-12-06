@@ -135,8 +135,8 @@ plugins/code-comments/
 ## プラグイン: `git`
 
 - 保護ブランチへのコミットは PreToolUse hook（`scripts/guard-commit.js`）で確認する。完全には禁止しない。スキルの指示ではなく hook の `ask` にしたのは、AI が確認を飛ばせないようにするため。
-- 設定は `~/.claude/git.json` に置く。会社のルールのため、公開リポジトリにも会社のリポジトリにも置かない。`repos` の `path` でリポジトリごとに切り替える（書き方は `skills/commit/SKILL.md`）。保護ブランチは未設定なら確認しない。
-- `commit` スキル（`/git:commit`）: 会社で使っていた commit スキルを汎用化した。今は対話モードだけ。
+- 設定は `~/.claude/git.json` に置き、各リポジトリにはコミットしない。`repos` の `path` でリポジトリごとに切り替える（書き方は `skills/commit/SKILL.md`）。保護ブランチは未設定なら確認しない。
+- `commit` スキル（`/git:commit`）: 今は対話モードだけ。
   - スキルを通さない `git commit` は hook が拒否する。`commit.js check` がメッセージとステージ内容のハッシュを `.git/claude-commit-check.json` に記録し、hook が一致を確かめる。検査のあとの変更を防ぐため、`git commit -F <ファイル>` を単独で実行する形だけを通す。
   - hook を止められるのは Claude Code からの実行だけのため、手動のコミットは対象外。リポジトリごとに `commit.enforce: false` で無効にできる。
   - 対話モードの承認は hook の `ask` のダイアログで行う。AI が承認を飛ばせないようにするため。
@@ -144,7 +144,8 @@ plugins/code-comments/
   - merge や rebase の途中のコミットは git がメッセージを用意するため、拒否しない。
   - 対象を明示しない `git add`（`-A`、`-u`、`.`）も拒否する。
   - `commit.js check` の `errors` は機械的な違反でコミットを止める。`warnings`（経緯の語、参照先のないファイル、機密の可能性など）は誤検出を含むため止めず、AI が確認し、残すものはチャットに理由を表示する。
-  - AI の署名は環境の指定に従う。会社のスキルにあった署名の禁止は取り込まない。
+  - AI の署名は環境の指定に従う。
+  - 課題キーの書式と、資料のディレクトリからの課題キーの推定は持たない。決まった書式が必要なら `commit.pattern` に正規表現で書く。
   - 形を変えて検査を回避する `git commit` の余地: 同じコマンドの他の処理は拒否するが、エイリアスと `sh -c` などの中は検出できない。
 - ブランチを判定できないコミット（`cd $DIR && git commit`、同じコマンドで先に `git switch` するものなど）も確認する。
 - 対象は Claude Code の Bash と PowerShell から実行する `git commit`、`git merge`、`git cherry-pick`、`git rebase`、`git revert`、`git pull`、`git am`。ターミナルでの手動の操作と git のエイリアスは対象外。

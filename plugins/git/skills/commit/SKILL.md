@@ -36,18 +36,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/commit.js" status
 
 中身は `git diff` と `git diff --cached` で読む。
 
-### 2. 課題キーを決める
-
-`format` が課題キーの形式のときだけ行う。次の優先順で決める。
-
-1. ユーザーが指定したキー
-2. 会話で扱っている課題のキー
-3. `issueKeys.branch`（ブランチ名に含まれるキー）
-4. `issueKeys.directories`（資料のディレクトリ名）
-
-候補が食い違うか、1 つも特定できないときは、推測で付けずにユーザーに確認する。
-
-### 3. 粒度を決める
+### 2. 粒度を決める
 
 基準の優先順は次のとおり。
 
@@ -71,7 +60,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/commit.js" status
 
 独立性を判断できないときは、1 コミットにまとめず、分割案を 2〜3 通り示して選んでもらう。
 
-### 4. 未追跡ファイルを仕分ける
+### 3. 未追跡ファイルを仕分ける
 
 未追跡ファイルは、次のどれかに分けてユーザーに示す。
 
@@ -82,7 +71,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/commit.js" status
 | ignore すべきもの（ログ、ビルドの生成物、IDE の設定） | `.gitignore` への追加を提案する（別のコミット） |
 | 判断できないもの | ユーザーに確認する |
 
-### 5. メッセージを書いて検査する
+### 4. メッセージを書いて検査する
 
 メッセージをリポジトリの外の一時ファイル（スクラッチパッドなど）に Write で書く。対象のファイルをステージしてから検査する。
 
@@ -107,11 +96,11 @@ node "${CLAUDE_SKILL_DIR}/scripts/commit.js" check --message <メッセージの
 
 スクリプトで判定できない次の点は、AI が確認する。
 
-- メッセージに書いた内容がすべて差分にあり、差分の変更がメッセージから漏れていない。漏れていれば手順 3 に戻る。
+- メッセージに書いた内容がすべて差分にあり、差分の変更がメッセージから漏れていない。漏れていれば手順 2 に戻る。
 - 試行錯誤や採用しなかった案を書いていない。設計判断の理由は、最終状態の説明として書く。
 - チャットのやり取りや、リポジトリにない資料を前提にしていない。
 
-### 6. 提示して実行する
+### 5. 提示して実行する
 
 コミットの単位ごとに、次の内容をユーザーに示してから実行する。
 
@@ -128,7 +117,7 @@ git commit -F <メッセージのファイル>
 - `git commit` は他のコマンドと続けず、単独で実行する。
 - `git commit` に指定できるのは `-F`、`--amend`、`-q` だけ。
 - `check` のあとでメッセージかステージ内容を変えたら、検査し直す。
-- 複数のコミットに分けるときは、コミットごとに手順 5 と 6 を繰り返す。
+- 複数のコミットに分けるときは、コミットごとに手順 4 と 5 を繰り返す。
 
 実行後は `git log --oneline -3` で結果を報告する。
 
@@ -147,9 +136,9 @@ merge や rebase の途中でコンフリクトを解消したあとのコミッ
   "commit": { "format": "conventional" },
   "repos": [
     {
-      "path": "C:/dev/example-company",
-      "protectedBranches": ["release", "develop"],
-      "commit": { "format": "issue-key", "ignoredPaths": [".claude/"] }
+      "path": "C:/dev/example",
+      "protectedBranches": ["main"],
+      "commit": { "format": "none", "ignoredPaths": ["notes/"] }
     }
   ]
 }
@@ -159,7 +148,7 @@ merge や rebase の途中でコンフリクトを解消したあとのコミッ
 |---|---|---|
 | `protectedBranches` | コミットやマージの前に確認するブランチ | `[]` |
 | `commit.enforce` | スキルを通さない `git commit` と、対象を明示しない `git add` を拒否する | `true` |
-| `commit.format` | タイトルの書式。`none`、`conventional`、`issue-key` | `none` |
+| `commit.format` | タイトルの書式。`none`、`conventional` | `none` |
 | `commit.pattern` | タイトルの書式の正規表現。`format` より優先する | `null` |
 | `commit.ignoredPaths` | コミットしない資料のパスの前方一致。ステージとメッセージからの参照を拒否する | `[]` |
 | `commit.titleMaxLength` | 警告するタイトルの長さ。書式の接頭辞は数えない | `50` |

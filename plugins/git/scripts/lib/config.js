@@ -1,4 +1,4 @@
-// ~/.claude/git.json の読み込み。会社のルールを公開リポジトリと会社のリポジトリのどちらにも置かないため、ホームに置く。
+// ~/.claude/git.json の読み込み。保護ブランチなどの運用のルールを、各リポジトリにコミットせずにリポジトリごとに切り替えるため、ホームに置く。
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

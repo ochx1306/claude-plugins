@@ -4,9 +4,8 @@ const vocabulary = require('../../vocabulary.json');
 const FORMATS = {
   none: null,
   conventional: '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\\([^)]+\\))?!?: \\S',
-  'issue-key': '^[A-Z][A-Z0-9_]*-\\d+ \\S',
 };
-const TITLE_PREFIX = /^([A-Z][A-Z0-9_]*-\d+\s+|[a-z]+(\([^)]+\))?!?:\s*)/;
+const TITLE_PREFIX = /^[a-z]+(\([^)]+\))?!?:\s*/;
 const TRAILER = /^[A-Za-z-]+: /;
 const FILE_LIKE = /(?<![\w./-])[\w.-]*(?:\/[\w.-]+)*\.[A-Za-z][\w]*(?![\w/-])|(?<![\w./-])[\w.-]+(?:\/[\w.-]+)+(?![\w/-])/g;
 
@@ -18,7 +17,7 @@ const FILE_LIKE = /(?<![\w./-])[\w.-]*(?:\/[\w.-]+)*\.[A-Za-z][\w]*(?![\w/-])|(?
  */
 function getFormat(commit) {
   const source = commit.pattern ?? FORMATS[commit.format];
-  if (source === undefined) return { regex: null, error: `commit.format の ${commit.format} は使えない（none / conventional / issue-key）` };
+  if (source === undefined) return { regex: null, error: `commit.format の ${commit.format} は使えない（none / conventional）` };
   if (source === null) return { regex: null, error: null };
   try {
     return { regex: new RegExp(source), error: null };
