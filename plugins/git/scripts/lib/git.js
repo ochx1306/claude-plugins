@@ -113,4 +113,27 @@ function upstreamOf(dir) {
   return { remote: git(['config', `branch.${branch}.remote`], dir).stdout.trim(), ref };
 }
 
-module.exports = { git, gitPaths, repoRoot, currentBranch, upstreamOf, gitStatePath, operationInProgress, indexTree };
+/**
+ * 追跡しているファイルに、コミットしていない変更があるかを判定する
+ *
+ * @param {string|null} dir
+ * @returns {boolean} dir が不明か判定できなければ true
+ */
+function hasUncommittedChanges(dir) {
+  if (dir === null) return true;
+  const result = git(['status', '--porcelain', '--untracked-files=no'], dir);
+  return result.status !== 0 || result.stdout.trim() !== '';
+}
+
+/**
+ * 名前がコミットを指す ref かを判定する
+ *
+ * @param {string|null} dir
+ * @param {string} name
+ * @returns {boolean}
+ */
+function isRef(dir, name) {
+  return dir !== null && git(['rev-parse', '--verify', '--quiet', `${name}^{commit}`], dir).status === 0;
+}
+
+module.exports = { git, gitPaths, repoRoot, currentBranch, upstreamOf, hasUncommittedChanges, isRef, gitStatePath, operationInProgress, indexTree };

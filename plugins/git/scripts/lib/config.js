@@ -6,6 +6,8 @@ const path = require('path');
 const CONFIG_PATH = path.join(os.homedir(), '.claude', 'ochx1306', 'git', 'config.json');
 // 保護ブランチで確認する git のサブコマンド。どれもコミットを作るか、ブランチを進める
 const CONFIRMED_SUBCOMMANDS = ['commit', 'merge', 'cherry-pick', 'rebase', 'revert', 'pull', 'am'];
+// 確認する破棄操作の名前。リモートの履歴か、ローカルで戻せないものを失う
+const DESTRUCTIVE_OPERATIONS = ['force-push', 'push-delete', 'reset-hard', 'clean', 'discard', 'stash-drop', 'reflog-expire'];
 const DEFAULT_COMMIT = {
   enforce: true,
   auto: false,
@@ -76,8 +78,9 @@ function loadConfig(repoRoot) {
     return { ...defaults, error: `${CONFIG_PATH} の protectedBranches は配列にする` };
   }
   const skipConfirmation = rule.skipConfirmation ?? parsed.skipConfirmation ?? [];
-  if (!Array.isArray(skipConfirmation) || skipConfirmation.some((s) => s !== '*' && !CONFIRMED_SUBCOMMANDS.includes(s))) {
-    return { ...defaults, error: `${CONFIG_PATH} の skipConfirmation は ${CONFIRMED_SUBCOMMANDS.join('、')} か * の配列にする` };
+  const skippable = [...CONFIRMED_SUBCOMMANDS, ...DESTRUCTIVE_OPERATIONS];
+  if (!Array.isArray(skipConfirmation) || skipConfirmation.some((s) => s !== '*' && !skippable.includes(s))) {
+    return { ...defaults, error: `${CONFIG_PATH} の skipConfirmation は ${skippable.join('、')} か * の配列にする` };
   }
   const commit = { ...DEFAULT_COMMIT, ...parsed.commit, ...rule.commit };
   // 自動モードは確認を省くため、true と書いたときだけ有効にする
@@ -88,14 +91,14 @@ function loadConfig(repoRoot) {
 }
 
 /**
- * 保護ブランチでの確認を、設定で省くサブコマンドかを判定する
+ * 確認を設定で省く、保護ブランチでのサブコマンドか破棄操作かを判定する
  *
  * @param {{skipConfirmation: string[]}} config
- * @param {string} subcommand
+ * @param {string} name サブコマンドか破棄操作の名前
  * @returns {boolean}
  */
-function skipsConfirmation(config, subcommand) {
-  return config.skipConfirmation.includes('*') || config.skipConfirmation.includes(subcommand);
+function skipsConfirmation(config, name) {
+  return config.skipConfirmation.includes('*') || config.skipConfirmation.includes(name);
 }
 
 module.exports = { CONFIG_PATH, CONFIRMED_SUBCOMMANDS, loadConfig, skipsConfirmation };

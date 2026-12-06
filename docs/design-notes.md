@@ -138,6 +138,11 @@ plugins/code-comments/
 - 保護ブランチへのコミットは、実行する前に PreToolUse hook（`scripts/guard-commit.js`）でユーザーの確認を求める。完全には禁止しない。スキルの指示ではなく hook の `ask` にしたのは、AI が確認を飛ばせないようにするため。
   - 上流のブランチへの早送り（`git pull --ff-only`、`git pull --ff-only <上流のリモート> <同じブランチ>`、`git merge --ff-only` に `@{u}` や `origin/<同じブランチ>`）は、既定で確認しない。コミットを作らず、ほかのブランチの変更も取り込まないため。知らないオプションや判定できない引数があれば確認する。
   - 設定の `skipConfirmation` に並べたサブコマンド（`*` ですべて）は、保護ブランチでも確認しない。安全でない操作の確認を省くかはユーザーが決めることなので、設定ファイルでだけ切り替える。`commit` を入れたリポジトリでは、自動モードでも保護ブランチにコミットする。
+- 破棄操作は、実行する前にユーザーの確認を求める（`ask`）。完全には禁止しない。必要なときに AI が実行できず、ユーザーが手で打つことになるため。
+  - 対象は、リモートの履歴を書き換えるもの（`force-push`: `push --force`・`--force-with-lease`・`+<ref>`・`--mirror`、`push-delete`: `push --delete`・`:<ref>`・`--prune`）と、ローカルで戻せないものを失うもの（`reset-hard`、`clean`、`discard`: `checkout -- <パス>`・`checkout -f`・`switch -f`・`restore`、`stash-drop`、`reflog-expire`: `reflog expire`・`gc --prune`・`prune`）。
+  - `git reset --hard` は、追跡しているファイルに未コミットの変更があるときだけ対象にする。変更がなければ reflog から戻せるため。同じ理由で、`git branch -D` と `git rebase` は対象にしない。
+  - 自動モードでも `ask` にする。自動モードの設定は対話中のセッションにも効くため、`deny` にすると対話中でも実行できなくなる。無人の実行で破棄操作が必要になる場面は少ない。
+  - 名前を `skipConfirmation` に書けば確認しない。
 - 設定は `~/.claude/ochx1306/git/config.json` に置き、各リポジトリにはコミットしない。`repos` の `path` でリポジトリごとに切り替える（書き方は `skills/commit/SKILL.md`）。保護ブランチは未設定なら確認しない。
 - `commit` スキル（`/git:commit`）: 対話モードと自動モードがある。
   - スキルを通さない `git commit` は hook が拒否する。`commit.js check` がメッセージとステージ内容のハッシュを `.git/claude-commit-check.json` に記録し、hook が一致を確かめる。検査のあとの変更を防ぐため、`git commit -F <ファイル>` を単独で実行する形だけを通す。
@@ -163,10 +168,6 @@ plugins/code-comments/
 - 対象は Claude Code の Bash と PowerShell から実行する `git commit`、`git merge`、`git cherry-pick`、`git rebase`、`git revert`、`git pull`、`git am`。ターミナルでの手動の操作と git のエイリアスは対象外。
 - コミットを作らない実行は確認しない: `--abort` などの取り消しと表示、`git pull --dry-run`、`git merge --squash`、`git merge --no-commit --no-ff`、`git cherry-pick` と `git revert` の `-n`（`--no-commit`）。`git merge --no-commit` だけでは fast-forward でブランチが進むため確認する。
 - `git rebase` の途中は HEAD がブランチを指さないため、`git rebase --continue` や途中の `git commit` は確認しない。開始時に確認している。
-
-### 未決事項
-
-- force push と `git reset --hard` などの破棄操作の拒否。push とブランチ操作のスキルと合わせて決める。
 
 ## プラグイン: `markdown`
 

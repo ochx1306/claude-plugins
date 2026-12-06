@@ -196,7 +196,7 @@ merge や rebase の途中でコンフリクトを解消したあとのコミッ
 | 設定 | 意味 | 既定値 |
 |---|---|---|
 | `protectedBranches` | コミットやマージの前に確認するブランチ。上流のブランチへの早送り（`git pull --ff-only`、`git merge --ff-only origin/<同じブランチ>` など）は確認しない | `[]` |
-| `skipConfirmation` | 保護ブランチでも確認しないサブコマンド。`commit`、`merge`、`cherry-pick`、`rebase`、`revert`、`pull`、`am` か、すべてを表す `*`。`commit` を入れると、自動モードでも保護ブランチにコミットする | `[]` |
+| `skipConfirmation` | 確認しない操作。保護ブランチでのサブコマンド（`commit`、`merge`、`cherry-pick`、`rebase`、`revert`、`pull`、`am`）と、破棄操作（`force-push`、`push-delete`、`reset-hard`、`clean`、`discard`、`stash-drop`、`reflog-expire`）を書く。すべてを表す `*` も使える。`commit` を入れると、自動モードでも保護ブランチにコミットする | `[]` |
 | `commit.enforce` | スキルを通さない `git commit` と、対象を明示しない `git add` を拒否する | `true` |
 | `commit.auto` | 自動モードにする。ユーザーに確認せずにコミットまで進め、hook も承認を挟まない | `false` |
 | `commit.format` | タイトルの書式。`none`、`conventional` | `none` |

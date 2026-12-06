@@ -3,11 +3,12 @@
 // - commit スキルの検査を通っていない git commit と、対象ファイルを明示しない git add を拒否する
 // - 検査を通った git commit は、ユーザーの承認を挟んでから実行させる。自動モードでは承認を挟まずに通す
 // - 保護ブランチでの操作とブランチを判定できない操作も、実行する前にユーザーの確認を求める。上流のブランチへの早送りと、設定の skipConfirmation にあるサブコマンドは確認しない
+// - リモートの履歴か、ローカルで戻せないものを失う破棄操作も、実行する前にユーザーの確認を求める。設定の skipConfirmation にある操作は確認しない
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { CONFIG_PATH, CONFIRMED_SUBCOMMANDS, loadConfig, skipsConfirmation } = require('./lib/config');
-const { repoRoot, currentBranch, upstreamOf, operationInProgress, indexTree } = require('./lib/git');
+const { repoRoot, currentBranch, upstreamOf, hasUncommittedChanges, isRef, operationInProgress, indexTree } = require('./lib/git');
 const { hashFile, getRecord } = require('./lib/commit-record');
 
 const SEPARATORS = ';|&()\n';
@@ -24,6 +25,7 @@ const REBASE_VALUE_OPTIONS = ['--onto', '-s', '--strategy', '-X', '--strategy-op
 // 上流のブランチへの早送りと一緒に使っても、取り込む内容を変えないオプション
 const FAST_FORWARD_OPTIONS = ['--ff-only', '-q', '--quiet', '-v', '--verbose'];
 const UPSTREAM_REFS = ['@{u}', '@{upstream}'];
+const DRY_RUN_OPTIONS = ['-n', '--dry-run'];
 const BULK_ADD_ARGS = ['-A', '--all', '-u', '--update', '.', './', ':/'];
 const SKILL_GUIDE = '/git:commit スキルで検査してから git commit -F <メッセージのファイル> を単独で実行する';
 
@@ -141,6 +143,65 @@ function createsCommit(subcommand, args) {
 }
 
 /**
+ * 短いオプションをまとめた引数（-fd など）も含めて、オプションがあるかを判定する
+ *
+ * @param {string[]} args
+ * @param {string} short 1 文字のオプション
+ * @param {string[]} longs 同じ意味の長いオプション。=値 を付けた形も含める
+ * @returns {boolean}
+ */
+function hasOption(args, short, longs) {
+  return args.some((a) => (/^-[A-Za-z]+$/.test(a) && a.includes(short)) || longs.some((l) => a === l || a.startsWith(`${l}=`)));
+}
+
+/**
+ * git コマンドが破棄操作なら、その名前と説明を返す
+ *
+ * 未コミットの変更がない git reset --hard、git branch -D、git rebase は、reflog から戻せるため対象にしない。
+ *
+ * @param {{subcommand: string|undefined, args: string[], dir: string|null}} command
+ * @returns {{name: string, description: string}|null}
+ */
+function destructiveOperation({ subcommand, args, dir }) {
+  const positional = args.filter((a) => !a.startsWith('-'));
+  if (subcommand === 'push') {
+    if (hasOption(args, 'n', ['--dry-run'])) return null;
+    if (hasOption(args, 'f', ['--force', '--force-with-lease', '--mirror']) || positional.some((a) => a.startsWith('+'))) {
+      return { name: 'force-push', description: 'git push で、リモートの履歴を書き換える' };
+    }
+    if (hasOption(args, 'd', ['--delete', '--prune']) || positional.some((a) => a.startsWith(':'))) {
+      return { name: 'push-delete', description: 'git push で、リモートのブランチやタグを削除する' };
+    }
+    return null;
+  }
+  if (subcommand === 'reset' && args.includes('--hard') && hasUncommittedChanges(dir)) {
+    return { name: 'reset-hard', description: 'git reset --hard で、コミットしていない変更を破棄する' };
+  }
+  if (subcommand === 'clean' && !args.some((a) => DRY_RUN_OPTIONS.includes(a))) {
+    return { name: 'clean', description: 'git clean で、追跡していないファイルを削除する' };
+  }
+  const discard = { name: 'discard', description: `git ${subcommand} で、作業ツリーの変更を破棄する` };
+  if (subcommand === 'checkout') {
+    if (hasOption(args, 'f', ['--force']) || args.includes('--') || positional.includes('.')) return discard;
+    // ブランチ名ではなく、ファイルのパスを渡した git checkout <パス> も変更を破棄する
+    if (positional.some((p) => !isRef(dir, p) && dir !== null && fs.existsSync(path.resolve(dir, p)))) return discard;
+    return null;
+  }
+  if (subcommand === 'switch' && hasOption(args, 'f', ['--force', '--discard-changes'])) return discard;
+  if (subcommand === 'restore') {
+    const staged = hasOption(args, 'S', ['--staged']);
+    return !staged || hasOption(args, 'W', ['--worktree']) ? discard : null;
+  }
+  if (subcommand === 'stash' && ['drop', 'clear'].includes(positional[0])) {
+    return { name: 'stash-drop', description: `git stash ${positional[0]} で、stash を削除する` };
+  }
+  if ((subcommand === 'reflog' && ['expire', 'delete'].includes(positional[0])) || subcommand === 'prune' || (subcommand === 'gc' && args.some((a) => a.startsWith('--prune')))) {
+    return { name: 'reflog-expire', description: `git ${subcommand} で、reflog やコミットを削除し、戻す手段をなくす` };
+  }
+  return null;
+}
+
+/**
  * git rebase が引数のブランチに切り替えるかを判定する
  *
  * @param {string[]} args
@@ -160,11 +221,12 @@ function rebaseSwitchesBranch(args) {
  *
  * @param {string} command
  * @param {string} cwd
- * @returns {{commits: {subcommand: string, args: string[], dir: string|null, switched: boolean, sole: boolean}[], bulkAdds: {dir: string|null}[]}}
+ * @returns {{commits: {subcommand: string, args: string[], dir: string|null, switched: boolean, sole: boolean}[], bulkAdds: {dir: string|null}[], destructives: {name: string, description: string, dir: string|null}[]}}
  */
 function findTargets(command, cwd) {
   const commits = [];
   const bulkAdds = [];
+  const destructives = [];
   let dir = cwd;
   let switched = false;
   let otherCommands = 0;
@@ -187,10 +249,13 @@ function findTargets(command, cwd) {
     if (git.subcommand === 'rebase' && rebaseSwitchesBranch(git.args)) switched = true;
     if (git.subcommand === 'add' && git.args.some((a) => BULK_ADD_ARGS.includes(a))) bulkAdds.push({ dir: git.dir });
     if (createsCommit(git.subcommand, git.args)) commits.push({ ...git, switched });
+    const destructive = destructiveOperation(git);
+    if (destructive) destructives.push({ ...destructive, dir: git.dir });
   }
   return {
     commits: commits.map((c) => ({ ...c, sole: otherCommands === 1 })),
     bulkAdds,
+    destructives,
   };
 }
 
@@ -304,7 +369,7 @@ try {
 const command = (input.tool_input || {}).command;
 if (typeof command !== 'string') process.exit(0);
 
-const { commits, bulkAdds } = findTargets(command, input.cwd || process.cwd());
+const { commits, bulkAdds, destructives } = findTargets(command, input.cwd || process.cwd());
 const denials = [];
 const confirmations = [];
 const allowances = [];
@@ -326,6 +391,10 @@ for (const commit of commits) {
   }
   const reason = protectionReason(commit, config);
   if (reason) confirmations.push(reason);
+}
+
+for (const { name, description, dir } of destructives) {
+  if (!skipsConfirmation(loadConfig(repoRoot(dir)), name)) confirmations.push(`破棄操作の確認: ${description}（${name}）`);
 }
 
 if (denials.length === 0 && confirmations.length === 0 && allowances.length === 0) process.exit(0);
