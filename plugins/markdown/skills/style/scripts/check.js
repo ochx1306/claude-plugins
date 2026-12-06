@@ -37,6 +37,8 @@ const JP = '[\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Han}ー々]';
 // 「AIが1行」の「が」のように 1 文字が 2 か所に関わるため、先読みで重ねて拾う
 const NO_SPACE = new RegExp(`(?=(${JP}[A-Za-z0-9\\u0001]|[A-Za-z0-9\\u0001]${JP}))`, 'gu');
 const UI_LABEL = /\[[^\]\n]+\](?![(\[:])/g;
+// 括弧の中の「。」は引用や補足の文の終わりで、項目の文の区切りではないため、内側から順に取り除く
+const BRACKETED = /「[^「」]*」|『[^『』]*』|（[^（）]*）|\([^()]*\)/g;
 
 /**
  * コードブロック・<pre>・数式ブロックの行を返す
@@ -184,15 +186,19 @@ function findMissingSpaces(line) {
 }
 
 /**
- * 文末の「。」の有無が混ざったリストを検出結果に追加する
+ * 文末の句点の有無が混ざったリストと、最後の文に句点がない項目を検出結果に追加する
  *
- * 「：」で終わる項目は下位のリストを導く見出しの役割なので、比べる対象から外す。
+ * 「：」で終わる項目は下位のリストを導く見出しの役割なので、対象から外す。
  *
- * @param {{line: number, end: string}[]} items 同じリストの項目
+ * @param {{line: number, end: string, text: string}[]} items 同じリストの項目。text はインラインコードを目印に置き換えた項目の本文
  * @param {(line: number, rule: string, message: string, related?: number[]) => void} add
  */
 function checkListPeriods(items, add) {
   const targets = items.filter((item) => !/[:：]$/.test(item.end));
+  for (const item of targets) {
+    if (item.end.endsWith('。') || !withoutBrackets(item.text).includes('。')) continue;
+    add(item.line, 'list-period-last', '項目に文が 2 つ以上あるのに、最後の文に「。」がない。最後の文にも「。」を付ける');
+  }
   const withPeriod = targets.filter((item) => item.end.endsWith('。'));
   if (withPeriod.length === 0 || withPeriod.length === targets.length) return;
   const without = targets.filter((item) => !item.end.endsWith('。')).map((item) => item.line);
@@ -202,6 +208,21 @@ function checkListPeriods(items, add) {
     `同じリストで文末の「。」が混ざっている（「。」なし: ${without.join(', ')} 行目）。文なら「。」を付け、体言止めなら付けない`,
     items.map((item) => item.line),
   );
+}
+
+/**
+ * 括弧とその中身を除いた文字列を返す
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function withoutBrackets(text) {
+  let current = text;
+  for (let previous = null; previous !== current; ) {
+    previous = current;
+    current = current.replace(BRACKETED, '');
+  }
+  return current;
 }
 
 /**
@@ -380,11 +401,13 @@ function checkMarkdown(source, options = {}) {
       const indent = item[1].length;
       closeLists(indent);
       if (!lists.has(indent)) lists.set(indent, []);
-      lastItem = { line, end: itemEnd(item[2]) };
+      const maskedItem = masked[i].match(LIST_ITEM);
+      lastItem = { line, end: itemEnd(item[2]), text: maskedItem ? maskedItem[2] : item[2] };
       lists.get(indent).push(lastItem);
     } else if (raw.trim() !== '') {
       if (lastItem && !level && (/^\s/.test(raw) || prev !== '')) {
         lastItem.end = itemEnd(raw);
+        lastItem.text += ` ${masked[i].trim()}`;
       } else {
         closeLists(-1);
         lastItem = null;
