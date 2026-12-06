@@ -1,10 +1,37 @@
 #!/usr/bin/env node
 // PostToolUse(Edit|MultiEdit|Write) hook。今回の編集で入った行のコメントを検査し、問題があれば Claude に差し戻す。
+const { execFileSync } = require('child_process');
 const fs = require('fs');
+const path = require('path');
 const { isSource } = require('./lib/scan');
 const { checkSource } = require('./lib/checks');
 const { changedLinesFromGit, changedLinesFromPatch, addedLinesFromEdits } = require('./lib/added-lines');
 const { formatFindings } = require('./check-comments');
+
+/**
+ * 検査の対象のファイルかを判定する
+ *
+ * 一時ファイルなどの使い捨てのスクリプトを対象にしないため、git の作業ツリーにあり ignore されていないものに限る。
+ *
+ * @param {string} filePath
+ * @returns {boolean}
+ */
+function isTarget(filePath) {
+  if (!isSource(filePath) || !fs.existsSync(filePath)) return false;
+  const run = (args) => execFileSync('git', args, { cwd: path.dirname(filePath), stdio: 'ignore' });
+  try {
+    run(['rev-parse', '--is-inside-work-tree']);
+  } catch {
+    return false;
+  }
+  try {
+    // ignore されていれば終了コード 0、されていなければ 1 で終わる
+    run(['check-ignore', '-q', path.basename(filePath)]);
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * 今回の編集で変わった行番号を返す
@@ -48,7 +75,7 @@ function changedLines(input, source) {
 function review(input) {
   const toolInput = input.tool_input || {};
   const filePath = toolInput.file_path;
-  if (!filePath || !isSource(filePath) || !fs.existsSync(filePath)) return null;
+  if (!filePath || !isTarget(filePath)) return null;
 
   const source = fs.readFileSync(filePath, 'utf8');
   const { added, nearDeletion } = changedLines(input, source);
