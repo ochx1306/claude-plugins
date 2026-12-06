@@ -6,12 +6,19 @@
 //     メッセージとステージ内容を検査し、結果を JSON で出力する。errors がなければ記録を残し、hook が git commit を通す
 //   node commit.js review --message <ファイル> --verdict pass|fail
 //     自動モードで、warnings をサブエージェントがレビューした結果を記録に追加する
+//   node commit.js hunks [パス...]
+//     ステージしていない変更を、番号付きの変更のまとまりに分けて JSON で出力する
+//   node commit.js stage --diff <hunks の diff の値> <番号...>
+//     選んだまとまりだけをステージに追加する。作業ツリーは変えない
+//   node commit.js stage-content <パス> --from <ファイル>
+//     ファイルの中身を、作業ツリーを変えずにパスのステージに追加する。まとまりで分けられないときに使う
 const fs = require('fs');
 const path = require('path');
 const { loadConfig, skipsConfirmation } = require('../../../scripts/lib/config');
 const { git, gitPaths, repoRoot, currentBranch, operationInProgress, indexTree } = require('../../../scripts/lib/git');
 const { hashFile, addRecord, deleteRecord, getRecord } = require('../../../scripts/lib/commit-record');
 const { getFormat, checkMessage } = require('./lib/message');
+const { readHunks, stageHunks, stageContent } = require('./lib/hunks');
 
 const SENSITIVE = /(^|\/)(\.env(?!\.(example|sample|template)$)(\.[^/]+)?|id_rsa|id_ed25519|credentials[^/]*|secrets?[^/]*|[^/]+\.(pem|key|p12|pfx))$/i;
 const GENERATED = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|dist\/|build\/|vendor\/|[^/]+\.min\.(js|css)$)/;
@@ -215,6 +222,38 @@ function optionValue(name) {
   return args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 }
 
+/**
+ * パスを、リポジトリのルートからの / 区切りのパスに変換する
+ *
+ * @param {string} root
+ * @param {string} target 実行したディレクトリからのパス
+ * @returns {string}
+ */
+function toRepoPath(root, target) {
+  return path.relative(root, path.resolve(target)).split(path.sep).join('/');
+}
+
+/**
+ * ステージしていない変更のまとまりの一覧を返す
+ *
+ * 番号と差分のハッシュ値は、パスで絞っても変わらないよう、すべての変更から決める。stage はすべての変更で番号を照合するため。
+ *
+ * @param {string} root
+ * @param {string[]} paths 表示を絞るパス。空ならすべて
+ * @returns {object}
+ */
+function listHunks(root, paths) {
+  const { hash, files } = readHunks(root, []);
+  const targets = paths.map((p) => toRepoPath(root, p).replace(/\/$/, ''));
+  const shown = targets.length === 0 ? files : files.filter((f) => targets.some((t) => t === '' || f.path === t || f.path.startsWith(`${t}/`)));
+  return {
+    ok: true,
+    diff: hash,
+    hunks: shown.flatMap((f) => f.hunks.map((h) => ({ id: h.id, file: f.path, range: h.header.replace(/^(@@ [^@]+ @@).*$/, '$1'), lines: h.text }))),
+    binary: shown.filter((f) => f.binary).map((f) => f.path),
+  };
+}
+
 const root = repoRoot(process.cwd());
 let output;
 if (root === null) {
@@ -225,10 +264,21 @@ if (root === null) {
   output = runCheck(root, path.resolve(optionValue('--message')), args.includes('--amend'));
 } else if (subcommand === 'review' && optionValue('--message') && optionValue('--verdict')) {
   output = runReview(root, path.resolve(optionValue('--message')), optionValue('--verdict'));
+} else if (subcommand === 'hunks') {
+  output = listHunks(root, args);
+} else if (subcommand === 'stage' && optionValue('--diff')) {
+  const ids = args.filter((a, i) => a !== '--diff' && args[i - 1] !== '--diff').map(Number);
+  const result = ids.some((id) => !Number.isInteger(id)) ? { error: '番号は整数で指定する' } : stageHunks(root, optionValue('--diff'), ids);
+  output = { ok: !result.error, ...(result.error ? { errors: [result.error] } : { staged: result.staged }) };
+} else if (subcommand === 'stage-content' && args[0] && optionValue('--from')) {
+  const result = stageContent(root, toRepoPath(root, args[0]), path.resolve(optionValue('--from')));
+  output = { ok: !result.error, ...(result.error ? { errors: [result.error] } : {}) };
 } else {
   output = {
     ok: false,
-    errors: ['使い方: commit.js status | commit.js check --message <ファイル> [--amend] | commit.js review --message <ファイル> --verdict pass|fail'],
+    errors: [
+      '使い方: commit.js status | check --message <ファイル> [--amend] | review --message <ファイル> --verdict pass|fail | hunks [パス...] | stage --diff <値> <番号...> | stage-content <パス> --from <ファイル>',
+    ],
   };
 }
 process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
