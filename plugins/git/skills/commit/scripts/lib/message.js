@@ -34,13 +34,15 @@ function getFormat(commit) {
 /**
  * メッセージから検査の対象の行を返す
  *
- * Co-Authored-By などのトレーラーはメッセージの内容ではないため除く。
+ * Co-Authored-By などのトレーラーはメッセージの内容ではないため除く。トレーラーは最後の段落にだけ書くものなので、タイトルとそれより前の段落の行は、fix: のようにトレーラーと同じ形でも除かない。
  *
  * @param {string} message
  * @returns {string[]}
  */
 function contentLines(message) {
-  return message.split(/\r?\n/).filter((line) => !TRAILER.test(line));
+  const lines = message.replace(/\s+$/, '').split(/\r?\n/);
+  const lastParagraph = lines.findLastIndex((line) => line.trim() === '') + 1;
+  return lines.filter((line, i) => i === 0 || i < lastParagraph || !TRAILER.test(line));
 }
 
 /**
