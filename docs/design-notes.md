@@ -7,6 +7,7 @@
 - リポジトリ名は `claude-plugins`、マーケットプレイス名（`marketplace.json` の `name`）は `ochx1306`。
 - リポジトリ全体を Claude Code のプラグインマーケットプレイスにし、プラグインは `plugins/<name>/` に置く。
 - `/plugin marketplace add ochx1306/claude-plugins` でインストールする。
+- プラグインの設定ファイルは `~/.claude/ochx1306/<プラグイン名>/config.json` に置く。`~/.claude` の直下にプラグインごとのファイルを増やさないため。Claude Code のプラグイン用データのディレクトリ（`${CLAUDE_PLUGIN_DATA}`）は、手で編集する設定を置く場所として使わない。
 - `plugin.json` に `version` を書かない。書くと、その文字列を変えるまで GitHub から追加した環境に新しいコミットが届かないため。書かなければコミットごとに更新が届く（`claude plugin validate` は警告を出すが、意図したもの）。ローカルパスで追加した環境は、`version` に関係なく常に最新のファイルを読む。
 
 ## 共通方針（全スキル）
@@ -135,7 +136,7 @@ plugins/code-comments/
 ## プラグイン: `git`
 
 - 保護ブランチへのコミットは、実行する前に PreToolUse hook（`scripts/guard-commit.js`）でユーザーの確認を求める。完全には禁止しない。スキルの指示ではなく hook の `ask` にしたのは、AI が確認を飛ばせないようにするため。
-- 設定は `~/.claude/git.json` に置き、各リポジトリにはコミットしない。`repos` の `path` でリポジトリごとに切り替える（書き方は `skills/commit/SKILL.md`）。保護ブランチは未設定なら確認しない。
+- 設定は `~/.claude/ochx1306/git/config.json` に置き、各リポジトリにはコミットしない。`repos` の `path` でリポジトリごとに切り替える（書き方は `skills/commit/SKILL.md`）。保護ブランチは未設定なら確認しない。
 - `commit` スキル（`/git:commit`）: 今は対話モードだけ。
   - スキルを通さない `git commit` は hook が拒否する。`commit.js check` がメッセージとステージ内容のハッシュを `.git/claude-commit-check.json` に記録し、hook が一致を確かめる。検査のあとの変更を防ぐため、`git commit -F <ファイル>` を単独で実行する形だけを通す。
   - hook を止められるのは Claude Code からの実行だけのため、手動のコミットは対象外。リポジトリごとに `commit.enforce: false` で無効にできる。

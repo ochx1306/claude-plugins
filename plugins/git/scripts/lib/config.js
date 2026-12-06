@@ -1,9 +1,9 @@
-// ~/.claude/git.json の読み込み。保護ブランチなどの運用のルールを、各リポジトリにコミットせずにリポジトリごとに切り替えるため、ホームに置く。
+// ~/.claude/ochx1306/git/config.json の読み込み。保護ブランチなどの運用のルールを、各リポジトリにコミットせずにリポジトリごとに切り替えるため、ホームに置く。
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const CONFIG_PATH = path.join(os.homedir(), '.claude', 'git.json');
+const CONFIG_PATH = path.join(os.homedir(), '.claude', 'ochx1306', 'git', 'config.json');
 const DEFAULT_COMMIT = {
   enforce: true,
   format: 'none',
