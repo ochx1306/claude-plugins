@@ -7,7 +7,12 @@ const FORMATS = {
 };
 const TITLE_PREFIX = /^[a-z]+(\([^)]+\))?!?:\s*/;
 const TRAILER = /^[A-Za-z-]+: /;
-const FILE_LIKE = /(?<![\w./-])[\w.-]*(?:\/[\w.-]+)*\.[A-Za-z][\w]*(?![\w/-])|(?<![\w./-])[\w.-]+(?:\/[\w.-]+)+(?![\w/-])/g;
+// 資料などの名前は、リポジトリの中のものや機能の名前を指すこともあるため、参照の言い回しが続くときだけを対象にする
+const EXTERNAL_DOCUMENT = new RegExp(
+  `(?:${vocabulary.externalDocuments.nouns.join('|')})(?:${vocabulary.externalDocuments.followers.join('|')})`,
+  'g',
+);
+const FILE_LIKE =/(?<![\w./-])[\w.-]*(?:\/[\w.-]+)*\.[A-Za-z][\w]*(?![\w/-])|(?<![\w./-])[\w.-]+(?:\/[\w.-]+)+(?![\w/-])/g;
 
 /**
  * 設定から書式の正規表現を返す
@@ -88,6 +93,9 @@ function checkMessage(message, { commit, untrackedPaths }) {
   }
   for (const word of vocabulary.externalReferences) {
     if (content.includes(word)) warnings.push(`リポジトリにないものを参照している可能性がある語: ${word}`);
+  }
+  for (const phrase of new Set(content.match(EXTERNAL_DOCUMENT) || [])) {
+    warnings.push(`リポジトリにないものを参照している可能性がある語: ${phrase}`);
   }
 
   // .xlsx や Node.js のようなファイルでない語を拾わないよう、未追跡のファイルに実際にある名前だけを警告する
