@@ -158,7 +158,7 @@ function getAmendedFileCount(root) {
 /**
  * メッセージとステージ内容の検査の結果を返す
  *
- * 問題がなければ、hook が照合する記録を残す。
+ * 問題がなければ、hook が照合する検査の記録を書き込む。
  *
  * @param {string} root
  * @param {string} messageFile

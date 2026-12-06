@@ -42,12 +42,6 @@
 
 誤検出と見逃しを集める。
 
-## git
-
-### 前からある指摘
-
-`skills/commit/scripts/commit.js` の `runCheck` の docblock に、「記録を残す」の「残す」がある（`replace-word`）。
-
 ## リポジトリ全体
 
 ### ルートの README
