@@ -176,6 +176,5 @@ plugins/code-comments/
 ## プラグイン: `instructions`
 
 - どの環境とリポジトリでも守らせる作業の指示を、SessionStart hook で注入する。CLAUDE.md はプラグインに入れられず、`~/.claude/CLAUDE.md` は環境ごとに置く必要があるため。本文は `plugins/instructions/rules/instructions.md` にある。
-- このリポジトリは公開のため、会社の運用やパスを含む指示は入れない。会社の環境だけの指示は、その環境の `~/.claude/CLAUDE.md` に書く。
 - 入れるのは、どの作業でも効かせたい指示だけにする。特定のプラグインの作業に関わる原則（コメントの原則など）は、そのプラグインが注入する。マシンやプロジェクトに固有のことは memory に残す。
 - 毎セッション読み込まれるため、短く保つ。
