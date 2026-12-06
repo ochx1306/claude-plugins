@@ -1,13 +1,13 @@
 ---
 name: style
-description: 日本語の Markdown 文書を、見出し・強調・括弧の記法ルールに沿って書く、またはレビューして直す。
+description: 日本語の Markdown 文書を、見出し・強調・括弧の記法ルールに沿って書く、またはレビューして直す。README や docs の文書、Issue・PR の本文を Markdown で書くとき、「Markdown を見て」「記法を直して」「文書をレビューして」と言われたときに使う。
 argument-hint: "[ファイル]"
 allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/check.js" *)
 ---
 
 ## 目的
 
-日本語の Markdown 文書を、決められた記法ルールに沿って書く・直す。記法は GFM（GitHub Flavored Markdown）を前提にする。README などのリポジトリ内の文書、社内 Wiki（Backlog Documents など）、Issue や PR の本文のどれにも使う。
+日本語の Markdown 文書を、決められた記法ルールに沿って書く・直す。記法は GFM（GitHub Flavored Markdown）を前提にする。README などのリポジトリ内の文書、Wiki、Issue や PR の本文のどれにも使う。
 
 モードは 2 つあり、入力から判断する。
 
@@ -22,7 +22,7 @@ H1 の扱いだけは、文書がタイトルを本文と別に持つかで変�
 
 | 種類 | 例 | H1 |
 |---|---|---|
-| タイトルを別に持つ | 社内 Wiki、Issue・PR の本文、frontmatter のある文書（SKILL.md など） | 使わない。本文は `##` から始める |
+| タイトルを別に持つ | Wiki、Issue・PR の本文、frontmatter のある文書（SKILL.md など） | 使わない。本文は `##` から始める |
 | 単体の文書 | README、`docs/` の文書 | 先頭に 1 つだけ置き、タイトルにする |
 
 貼り付けられた Markdown は、どこに貼るものかで判断する。わからなければ確認する。
