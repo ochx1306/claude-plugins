@@ -4,19 +4,6 @@
 
 ## code-comments
 
-### 実際のコードで試す
-
-誤検出と見逃しを集める。特に、TS の docblock の決まり（`@param` をすべて、値を返す関数だけ `@returns`、関数名の語彙表）は、kosmogenesis で 974 件出たため、使いながら直す必要がある。
-
-### kosmogenesis との付き合い方
-
-プラグインを更新すると、kosmogenesis の TS を編集するたびに、新しい決まりでの指摘が出る。974 件の内訳は、`param-missing` 348 件、`returns-missing` 338 件、`predicate-mismatch` 168 件、`unknown-word` 86 件など。
-
-案（未確認）:
-
-- `~/.claude/ochx1306/code-comments/config.json` の `repos` で、kosmogenesis の TS の決まりを一時的に緩める。
-- 少しずつ書き直す。語彙表にない語（`serialize` は表にあるが、`utf8`・`uint16`・`〜Record` などの名前）は、名前を変えるか、承認して語彙表に足す。
-
 ### JS の docblock の決まり
 
 今の JS は、関数名と述語、`@returns`、タグの型を検査していない。TS を試してから決める。決めるときは、このリポジトリの JS の docblock（summary が「〜を返す」のものが多い）を書き直すことになる。
@@ -35,12 +22,6 @@
 - 差分は `git diff --no-index -U0` で求める。記録は OS の一時ディレクトリの `claude-code-comments/<session_id>/<tool_use_id>/` に置き、1 日より古いものは PreToolUse で消す。
 - git を呼ぶコマンドは検査しない（`checkout`・`stash pop` などで、自分で書いていない行が出るため）。対象は作業ディレクトリのリポジトリだけ。
 - 限界: バックグラウンドのコマンドは、PostToolUse の後の書き換えを拾えない。
-
-## markdown
-
-### 実際の文書で試す
-
-誤検出と見逃しを集める。
 
 ## リポジトリ全体
 

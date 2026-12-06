@@ -134,5 +134,4 @@ plugins/code-comments/
 
 ## 次の作業
 
-- 実際のコードで試し、誤検出と見逃しを集める
 - JS の docblock の決まり（関数名と述語、`@returns`、タグの型）
