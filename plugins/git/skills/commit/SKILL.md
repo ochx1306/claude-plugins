@@ -127,7 +127,7 @@ git commit -F <メッセージのファイル>
 
 設定の `commit.auto` が `true` のリポジトリでは、`status` の `auto` が `true` になる。無人で実行する前提で、ユーザーに確認せずに手順を進める。hook も、承認を挟まずにコミットを通す。手順は通常と同じで、次の点だけが違う。
 
-- `autoBlockers` があれば、コミットせずに理由を報告して終える。保護ブランチ、merge や rebase の途中、HEAD がブランチを指していない状況は、メッセージやステージを直しても解消しないため。
+- `autoBlockers` があれば、コミットせずに理由を報告して終える。保護ブランチ（設定の `skipConfirmation` に `commit` があれば除く）、merge や rebase の途中、HEAD がブランチを指していない状況は、メッセージやステージを直しても解消しないため。
 - ユーザーに確認する場面（粒度の分割案、判断できない未追跡ファイル）でも、確認せずに自分で決める。粒度に迷ったら小さく分け、判断できない未追跡ファイルはコミットしない。決めたことと理由は、最後の報告に書く。
 - `--amend` は使わない。
 - `git commit -F` は、手順 5 の提示をせずに実行する。
@@ -186,6 +186,7 @@ merge や rebase の途中でコンフリクトを解消したあとのコミッ
     {
       "path": "C:/dev/example",
       "protectedBranches": ["main"],
+      "skipConfirmation": ["pull"],
       "commit": { "format": "none", "ignoredPaths": ["notes/"] }
     }
   ]
@@ -194,7 +195,8 @@ merge や rebase の途中でコンフリクトを解消したあとのコミッ
 
 | 設定 | 意味 | 既定値 |
 |---|---|---|
-| `protectedBranches` | コミットやマージの前に確認するブランチ | `[]` |
+| `protectedBranches` | コミットやマージの前に確認するブランチ。上流のブランチへの早送り（`git pull --ff-only`、`git merge --ff-only origin/<同じブランチ>` など）は確認しない | `[]` |
+| `skipConfirmation` | 保護ブランチでも確認しないサブコマンド。`commit`、`merge`、`cherry-pick`、`rebase`、`revert`、`pull`、`am` か、すべてを表す `*`。`commit` を入れると、自動モードでも保護ブランチにコミットする | `[]` |
 | `commit.enforce` | スキルを通さない `git commit` と、対象を明示しない `git add` を拒否する | `true` |
 | `commit.auto` | 自動モードにする。ユーザーに確認せずにコミットまで進め、hook も承認を挟まない | `false` |
 | `commit.format` | タイトルの書式。`none`、`conventional` | `none` |

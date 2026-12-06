@@ -98,4 +98,19 @@ function indexTree(dir) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-module.exports = { git, gitPaths, repoRoot, currentBranch, gitStatePath, operationInProgress, indexTree };
+/**
+ * 今のブランチの上流のブランチを返す
+ *
+ * @param {string|null} dir
+ * @returns {{remote: string, ref: string}|null} ref は origin/main の形。上流が設定されていなければ null
+ */
+function upstreamOf(dir) {
+  if (dir === null) return null;
+  const result = git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], dir);
+  const ref = result.status === 0 ? result.stdout.trim() : '';
+  if (ref === '') return null;
+  const { branch } = currentBranch(dir);
+  return { remote: git(['config', `branch.${branch}.remote`], dir).stdout.trim(), ref };
+}
+
+module.exports = { git, gitPaths, repoRoot, currentBranch, upstreamOf, gitStatePath, operationInProgress, indexTree };

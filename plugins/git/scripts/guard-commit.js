@@ -2,12 +2,12 @@
 // PreToolUse(Bash|PowerShell) hook。コミットを作る git コマンドを次のように止める。
 // - commit スキルの検査を通っていない git commit と、対象ファイルを明示しない git add を拒否する
 // - 検査を通った git commit は、ユーザーの承認を挟んでから実行させる。自動モードでは承認を挟まずに通す
-// - 保護ブランチでの操作とブランチを判定できない操作も、実行する前にユーザーの確認を求める
+// - 保護ブランチでの操作とブランチを判定できない操作も、実行する前にユーザーの確認を求める。上流のブランチへの早送りと、設定の skipConfirmation にあるサブコマンドは確認しない
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { CONFIG_PATH, loadConfig } = require('./lib/config');
-const { repoRoot, currentBranch, operationInProgress, indexTree } = require('./lib/git');
+const { CONFIG_PATH, CONFIRMED_SUBCOMMANDS, loadConfig, skipsConfirmation } = require('./lib/config');
+const { repoRoot, currentBranch, upstreamOf, operationInProgress, indexTree } = require('./lib/git');
 const { hashFile, getRecord } = require('./lib/commit-record');
 
 const SEPARATORS = ';|&()\n';
@@ -17,11 +17,13 @@ const COMMAND_PREFIXES = ['{', '!', 'if', 'then', 'else', 'elif', 'do', 'while',
 const GIT_VALUE_OPTIONS = ['-c', '--exec-path', '--namespace', '--config-env'];
 // 作業ディレクトリと別のリポジトリを指すため、ブランチを判定できないオプション
 const GIT_REPO_OPTIONS = ['--git-dir', '--work-tree'];
-const COMMIT_SUBCOMMANDS = ['commit', 'merge', 'cherry-pick', 'rebase', 'revert', 'pull', 'am'];
 // 進行中の操作を取り消すか情報を表示するだけで、コミットを作らないオプション
 const NO_COMMIT_OPTIONS = ['--abort', '--quit', '--edit-todo', '--show-current-patch', '--dry-run'];
 // 値を次のトークンに取る git rebase のオプション
 const REBASE_VALUE_OPTIONS = ['--onto', '-s', '--strategy', '-X', '--strategy-option', '-x', '--exec'];
+// 上流のブランチへの早送りと一緒に使っても、取り込む内容を変えないオプション
+const FAST_FORWARD_OPTIONS = ['--ff-only', '-q', '--quiet', '-v', '--verbose'];
+const UPSTREAM_REFS = ['@{u}', '@{upstream}'];
 const BULK_ADD_ARGS = ['-A', '--all', '-u', '--update', '.', './', ':/'];
 const SKILL_GUIDE = '/git:commit スキルで検査してから git commit -F <メッセージのファイル> を単独で実行する';
 
@@ -130,7 +132,7 @@ function parseGit(tokens, dir) {
  * @returns {boolean}
  */
 function createsCommit(subcommand, args) {
-  if (!COMMIT_SUBCOMMANDS.includes(subcommand)) return false;
+  if (!CONFIRMED_SUBCOMMANDS.includes(subcommand)) return false;
   if (subcommand === 'commit') return true;
   if (args.some((a) => NO_COMMIT_OPTIONS.includes(a))) return false;
   if (subcommand === 'merge') return !(args.includes('--squash') || (args.includes('--no-commit') && args.includes('--no-ff')));
@@ -253,20 +255,44 @@ function verifySkillCommit(commit, config) {
 }
 
 /**
+ * 上流のブランチへの早送りだけをするコマンドかを判定する
+ *
+ * コミットを作らず、ほかのブランチの変更も取り込まないため、保護ブランチでも確認しない。上流が設定されていなければ origin の同じ名前のブランチを上流とみなす。知らないオプションや判定できない引数があれば、早送りとみなさない。
+ *
+ * @param {{subcommand: string, args: string[], dir: string|null}} commit
+ * @param {string} branch 今のブランチ
+ * @returns {boolean}
+ */
+function isUpstreamFastForward(commit, branch) {
+  const { subcommand, args } = commit;
+  if (!['pull', 'merge'].includes(subcommand) || !args.includes('--ff-only')) return false;
+  if (args.some((a) => a.startsWith('-') && !FAST_FORWARD_OPTIONS.includes(a))) return false;
+  const positional = args.filter((a) => !a.startsWith('-'));
+  const upstream = upstreamOf(commit.dir);
+  const remote = upstream ? upstream.remote : 'origin';
+  if (subcommand === 'pull') {
+    if (positional.length === 0) return upstream !== null;
+    return positional[0] === remote && (positional.length === 1 || (positional.length === 2 && positional[1] === branch));
+  }
+  const upstreamNames = [...UPSTREAM_REFS, `${branch}@{u}`, `${branch}@{upstream}`, upstream ? upstream.ref : `origin/${branch}`];
+  return positional.length === 1 && upstreamNames.includes(positional[0]);
+}
+
+/**
  * コミットを作る git コマンドに保護ブランチの確認が必要な理由を返す
  *
- * @param {{dir: string|null, switched: boolean}} commit
- * @param {{protectedBranches: string[], error: string|null}} config
+ * @param {{subcommand: string, args: string[], dir: string|null, switched: boolean}} commit
+ * @param {{protectedBranches: string[], skipConfirmation: string[], error: string|null}} config
  * @returns {string|null} 確認が不要なら null
  */
 function protectionReason(commit, config) {
   if (config.error) return `${config.error}ため、保護ブランチを判定できない`;
-  if (config.protectedBranches.length === 0) return null;
+  if (config.protectedBranches.length === 0 || skipsConfirmation(config, commit.subcommand)) return null;
   if (commit.switched) return '同じコマンドでブランチを切り替えるため、コミット先のブランチを判定できない';
   const { branch, known } = currentBranch(commit.dir);
   if (!known) return 'コミット先のブランチを判定できない';
-  if (config.protectedBranches.includes(branch)) return `${branch} は保護ブランチ（${CONFIG_PATH} の protectedBranches）`;
-  return null;
+  if (!config.protectedBranches.includes(branch) || isUpstreamFastForward(commit, branch)) return null;
+  return `${branch} は保護ブランチ（${CONFIG_PATH} の protectedBranches）`;
 }
 
 let input;

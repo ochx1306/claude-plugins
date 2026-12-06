@@ -8,7 +8,7 @@
 //     自動モードで、warnings をサブエージェントがレビューした結果を記録に追加する
 const fs = require('fs');
 const path = require('path');
-const { loadConfig } = require('../../../scripts/lib/config');
+const { loadConfig, skipsConfirmation } = require('../../../scripts/lib/config');
 const { git, gitPaths, repoRoot, currentBranch, operationInProgress, indexTree } = require('../../../scripts/lib/git');
 const { hashFile, addRecord, deleteRecord, getRecord } = require('../../../scripts/lib/commit-record');
 const { getFormat, checkMessage } = require('./lib/message');
@@ -69,10 +69,10 @@ function getStatus(root) {
 /**
  * 自動モードでコミットできない状況の理由を返す
  *
- * どれもメッセージやステージを直しても解消しないため、自動モードではコミットせずに終える。
+ * どれもメッセージやステージを直しても解消しないため、自動モードではコミットせずに終える。保護ブランチでも、設定でコミットの確認を省いていれば対象にしない。
  *
  * @param {string} root
- * @param {{protectedBranches: string[]}} config
+ * @param {{protectedBranches: string[], skipConfirmation: string[]}} config
  * @param {string|null} branch
  * @returns {string[]}
  */
@@ -80,7 +80,7 @@ function autoBlockers(root, config, branch) {
   const blockers = [];
   if (operationInProgress(root)) blockers.push(`${operationInProgress(root)} の途中`);
   if (branch === null) blockers.push('HEAD がブランチを指していない');
-  if (config.protectedBranches.includes(branch)) blockers.push(`${branch} は保護ブランチ`);
+  if (config.protectedBranches.includes(branch) && !skipsConfirmation(config, 'commit')) blockers.push(`${branch} は保護ブランチ`);
   return blockers;
 }
 

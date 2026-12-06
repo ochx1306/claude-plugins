@@ -4,6 +4,8 @@ const os = require('os');
 const path = require('path');
 
 const CONFIG_PATH = path.join(os.homedir(), '.claude', 'ochx1306', 'git', 'config.json');
+// 保護ブランチで確認する git のサブコマンド。どれもコミットを作るか、ブランチを進める
+const CONFIRMED_SUBCOMMANDS = ['commit', 'merge', 'cherry-pick', 'rebase', 'revert', 'pull', 'am'];
 const DEFAULT_COMMIT = {
   enforce: true,
   auto: false,
@@ -44,10 +46,10 @@ function isInside(repoRoot, rulePath) {
  * repos の path に一致するルールのうち最も長いものを、最上位の設定に重ねる。
  *
  * @param {string|null} repoRoot リポジトリがわからなければ null（最上位の設定だけを使う）
- * @returns {{protectedBranches: string[], commit: object, error: string|null}}
+ * @returns {{protectedBranches: string[], skipConfirmation: string[], commit: object, error: string|null}}
  */
 function loadConfig(repoRoot) {
-  const defaults = { protectedBranches: [], commit: { ...DEFAULT_COMMIT }, error: null };
+  const defaults = { protectedBranches: [], skipConfirmation: [], commit: { ...DEFAULT_COMMIT }, error: null };
   let raw;
   try {
     raw = fs.readFileSync(CONFIG_PATH, 'utf8');
@@ -73,12 +75,27 @@ function loadConfig(repoRoot) {
   if (!Array.isArray(protectedBranches)) {
     return { ...defaults, error: `${CONFIG_PATH} の protectedBranches は配列にする` };
   }
+  const skipConfirmation = rule.skipConfirmation ?? parsed.skipConfirmation ?? [];
+  if (!Array.isArray(skipConfirmation) || skipConfirmation.some((s) => s !== '*' && !CONFIRMED_SUBCOMMANDS.includes(s))) {
+    return { ...defaults, error: `${CONFIG_PATH} の skipConfirmation は ${CONFIRMED_SUBCOMMANDS.join('、')} か * の配列にする` };
+  }
   const commit = { ...DEFAULT_COMMIT, ...parsed.commit, ...rule.commit };
   // 自動モードは確認を省くため、true と書いたときだけ有効にする
   if (typeof commit.auto !== 'boolean') {
     return { ...defaults, error: `${CONFIG_PATH} の commit.auto は true か false にする` };
   }
-  return { protectedBranches, commit, error: null };
+  return { protectedBranches, skipConfirmation, commit, error: null };
 }
 
-module.exports = { CONFIG_PATH, loadConfig };
+/**
+ * 保護ブランチでの確認を、設定で省くサブコマンドかを判定する
+ *
+ * @param {{skipConfirmation: string[]}} config
+ * @param {string} subcommand
+ * @returns {boolean}
+ */
+function skipsConfirmation(config, subcommand) {
+  return config.skipConfirmation.includes('*') || config.skipConfirmation.includes(subcommand);
+}
+
+module.exports = { CONFIG_PATH, CONFIRMED_SUBCOMMANDS, loadConfig, skipsConfirmation };
