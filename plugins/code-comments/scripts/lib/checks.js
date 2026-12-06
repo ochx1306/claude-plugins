@@ -28,6 +28,8 @@ const JAPANESE = /[ぁ-んァ-ヶ一-龠]/;
 const DIVIDER = [/^[-=*#/~_+]{3,}$/, /^[-=*#~]{2,}.*[-=*#~]{2,}$/];
 // クラス名だけの括弧は、外すと指す先がわからなくなることがあるため対象にしない。半角の括弧は関数呼び出しと区別するため、直前が識別子のものを除く
 const PAREN_REFERENCE = /(?:（|(?<![\w$])\()[\w$./\\-]*(?:\.(?:jsx?|mjs|cjs|tsx?|mts|cts|json|sql)|\(\))[）)]/;
+// 内側から順に取り除くため、中に同じ種類の括弧を含まないものだけに合わせる
+const BRACKETED = /「[^「」]*」|『[^『』]*』|（[^（）]*）/g;
 const ALIGNED_TAG = /^@\w+.*\s{2,}\S/;
 // 宣言ではなく文に型を伝える注釈。続けて並べる書き方があるため、1 行のものは孤立の検査から除く
 const INLINE_ANNOTATION = /^@(?:var|type)\b/;
@@ -385,6 +387,23 @@ function checkDocblockLayout(lines) {
 }
 
 /**
+ * 括弧とその中身を除いた文字列を返す
+ *
+ * 「文末の「。」」のように、括弧の中で句点に言及した summary を 2 文とみなさないために使う。
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function withoutBrackets(text) {
+  let current = text;
+  for (let previous = null; previous !== current; ) {
+    previous = current;
+    current = current.replace(BRACKETED, '');
+  }
+  return current;
+}
+
+/**
  * summary の書式と述語の問題を返す
  *
  * @param {{line: number, text: string}} summary
@@ -397,7 +416,7 @@ function checkSummary(summary, isFunction) {
   const add = (rule, message) => findings.push({ line: summary.line, rule, message });
 
   if (text.endsWith('。')) add('summary-period', 'summary の文末に「。」をつけない');
-  if (text.slice(0, -1).includes('。')) add('summary-sentences', 'summary は 1 文で書く。補足は行を分け、空行の後に詳細として書く');
+  if (withoutBrackets(text).slice(0, -1).includes('。')) add('summary-sentences', 'summary は 1 文で書く。補足は行を分け、空行の後に詳細として書く');
   const body = text.replace(/。$/, '');
   if (/(です|ます|でした|ません)$/.test(body)) {
     add('summary-style', '常体で書く');
