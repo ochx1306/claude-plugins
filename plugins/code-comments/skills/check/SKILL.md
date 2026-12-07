@@ -73,7 +73,8 @@ node "${CLAUDE_SKILL_DIR}/../../scripts/check-comments.js" --all src/
 
 - クロージャ、関数の中の arrow 関数
 - 1 行の `/** @type {T} */` と `/** @var */`
-- `@typedef` や `@license` のように単独で置く docblock、ファイル先頭の docblock の孤立
+- `@typedef` や `@license` のように単独で置く docblock の孤立・直後の空行・summary の有無
+- ファイル先頭の docblock の孤立
 - `@inheritdoc` の付いた docblock の引数の突き合わせ
 - `@param` を 1 つも書いていない docblock の引数の突き合わせ（`params` が `any` の言語だけ）
 

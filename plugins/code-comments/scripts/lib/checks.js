@@ -35,7 +35,7 @@ const BRACKETED = /「[^「」]*」|『[^『』]*』|（[^（）]*）/g;
 const ALIGNED_TAG = /^@\w+.*\s{2,}\S/;
 // 宣言ではなく文に型を伝える注釈。続けて並べる書き方があるため、1 行のものは孤立の検査から除く
 const INLINE_ANNOTATION = /^@(?:var|type)\b/;
-// 直後の宣言を説明しない docblock。単独で置く書き方のため、孤立の検査から除く
+// 直後の宣言を説明しない docblock。単独で置く書き方のため、孤立・直後の空行・summary の有無の検査から除く
 const STANDALONE_TAG = /^@(?:typedef|callback|import|file|fileoverview|overview|module|license|packageDocumentation)\b/;
 const INHERIT_DOC = /@inheritdoc\b/i;
 // docblock 以外のコメントの本文の行数の上限。コメントを最小限にする原則を、機械的に判定できる形にしたもの
@@ -358,6 +358,16 @@ function findCommentOnlyLines(lines, lineComments, blocks) {
 }
 
 /**
+ * docblock が単独で置くものかを判定する
+ *
+ * @param {{lines: {text: string}[]}} block
+ * @returns {boolean}
+ */
+function isStandalone(block) {
+  return block.lines.some((l) => STANDALONE_TAG.test(l.text));
+}
+
+/**
  * 孤立した docblock と、直後に空行がある docblock を検査する
  *
  * @param {string[]} lines
@@ -384,8 +394,9 @@ function checkPlacement(lines, docs, commentOnly, isChanged) {
     for (let l = b.start; l <= Math.min(code, lines.length); l++) touched = touched || isChanged(l);
     if (!touched) continue;
 
+    if (isStandalone(b)) continue;
     let orphanReason = null;
-    if (!isInline(b) && !b.lines.some((l) => STANDALONE_TAG.test(l.text))) {
+    if (!isInline(b)) {
       const following = docByStart.get(code);
       if (code > lines.length) orphanReason = 'ファイルの終わり';
       else if (following && !isInline(following)) orphanReason = '別の docblock';
@@ -629,6 +640,7 @@ function checkSource(source, added, nearDeletion = new Set(), settings = loadSet
     if (b.start === b.end && INLINE_ANNOTATION.test(inner[0].text)) continue;
     const summary = inner.find((l) => l.text !== '');
     if (!summary || summary.text.startsWith('@')) {
+      if (isStandalone(b)) continue;
       findings.push({ line: b.start, rule: 'summary-missing', message: 'docblock に summary がない' });
       continue;
     }

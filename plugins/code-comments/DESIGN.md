@@ -94,6 +94,7 @@ plugins/code-comments/
 - 孤立した docblock（直後が別の docblock、閉じ括弧、ファイルの終わり）
   - 関数を消したときも検出するため、削除された箇所の前後の行も対象にする。
 - `@param` がない引数と、引数と順序が違う `@param`（`@param` を 1 つも書いていない docblock は対象にしない）
+  - `@typedef`・`@license` など単独で置く docblock は、孤立・直後の空行・summary の有無を検査しない。直後の宣言を説明するものではないため。
 - 関数名の接頭辞（`vocabulary.json` の `prefixes`）から推定した述語と、summary の述語が違う docblock
   - `is`・`has`・`can`・`should` は「判定する」と「返す」のどちらも認める。「〜かを返す」も一般的な書き方で、どの関数にも当てはまる「返す」は docblock のずれの手がかりにならないため。`to` は「変換する」にそろえる。
 - docblock は変更されていないのに、宣言行が変わった関数
