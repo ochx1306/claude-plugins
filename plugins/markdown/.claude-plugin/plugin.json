@@ -1,5 +1,6 @@
 {
   "name": "markdown",
+  "version": "1.0.0",
   "description": "Markdown を記法ルールに沿って書き、レビューする。編集した .md の変わった行を自動で検査する",
   "author": {
     "name": "ochx1306"
