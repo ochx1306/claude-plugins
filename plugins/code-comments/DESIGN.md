@@ -7,7 +7,7 @@
 ```text
 plugins/code-comments/
 ├── .claude-plugin/plugin.json
-├── hooks/hooks.json    # SessionStart: rules を注入 / PostToolUse(Edit|Write): 検出スクリプト
+├── hooks/hooks.json    # SessionStart: rules を注入 / PreToolUse(Bash|PowerShell): コミットの前の検査 / PostToolUse(Edit|Write): 検出スクリプト
 ├── rules/comments.md   # 注入する原則（短く保つ。毎セッション入るため）
 ├── languages/          # 言語ごとの docblock の決まりの既定値（ts.json、js.json）
 ├── vocabulary/         # 関数名の語の語彙表（verbs.json、nouns.json）
@@ -23,6 +23,13 @@ plugins/code-comments/
 - CLAUDE.md はプラグインに入れられないので、原則は SessionStart hook でコンテキストに注入する。
 - 原則はコードの修正中（レビュー対応など）にも効かせたいので、スキルではなく hook で常時有効にする。
 - 編集のたびの検査（PostToolUse hook）は、git の作業ツリーにあり ignore されていないファイルだけを対象にする。一時ファイルなどの使い捨てのスクリプトを対象にしないため。
+- コミットの前の検査（PreToolUse hook、`scripts/pre-tool-use.js`）は、Claude が実行する `git commit` の前に、コミットに入る行を検査する（2026-12-07、ユーザーが決めた）。
+  - 編集のたびの検査は Edit・MultiEdit・Write でしか動かず、Bash・PowerShell で書き換えた行を検査しない。その穴を、コミットの前にまとめて検査して埋める。
+  - ユーザーが書いた行も対象にする。コードの質を保つためで、誰が書いたかは区別しない。
+  - `-a` のときは作業ツリーの追跡しているファイルを、それ以外はステージした内容を検査する。`--amend` のときは、直すコミットの親と比べる。
+  - 問題があれば `deny` で一度止める。誤検出や直さないと判断した指摘で止まり続けないよう、前回と同じ検出結果のままもう一度実行されたら通す。前回の結果は、OS の一時ディレクトリにセッションごとに記録し、1 日より古い記録は削除する。
+  - `git commit` の見分けは、cd と `git -C` だけを追う単純な解析にする。git プラグインの解析に依存させないため。
+- Bash・PowerShell のたびに前後のファイルの状態を記録して、書き換えた直後に検査する案は、いったんやめた（2026-12-07、ユーザーが決めた）。コミットの前の検査で足りないと感じたら戻る。
 
 ## 対象
 

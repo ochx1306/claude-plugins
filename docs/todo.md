@@ -2,23 +2,6 @@
 
 まだ手を付けていない作業の一覧。プラグインごとの未決事項と次の作業は、各プラグインの DESIGN.md にもあり、ここには一覧にするため同じものを載せる。終えたものは消す。
 
-## code-comments
-
-### Bash・PowerShell での書き換えの検査
-
-編集のたびの検査は Edit・MultiEdit・Write でだけ動き、node のスクリプトや sed で書き換えた行を検査しない。
-
-決まっていること（2026-12-06、ユーザーが決めた）:
-
-- 直し方は案 A。PreToolUse（Bash・PowerShell）でコードのファイルの状態を記録し、PostToolUse で変わったファイルの差分の、追加した行を検査する。
-
-案（未確認）:
-
-- 記録はサイズと更新時刻だけにし、中身を写すのは HEAD・index と違うファイルだけにする。変更のないファイルの前の中身は `git show :path` で得る。
-- 差分は `git diff --no-index -U0` で求める。記録は OS の一時ディレクトリの `claude-code-comments/<session_id>/<tool_use_id>/` に置き、1 日より古いものは PreToolUse で消す。
-- git を呼ぶコマンドは検査しない（`checkout`・`stash pop` などで、自分で書いていない行が出るため）。対象は作業ディレクトリのリポジトリだけ。
-- 限界: バックグラウンドのコマンドは、PostToolUse の後の書き換えを拾えない。
-
 ## 待っているもの
 
 ### my-vm-manager のプラグイン

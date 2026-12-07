@@ -44,10 +44,11 @@ function listGitPaths(args, cwd) {
  *
  * @param {string} from
  * @param {{staged: boolean, includeUntracked: boolean}} options staged のときは、未追跡のファイルを対象にしない
+ * @param {string} [cwd] リポジトリの中のディレクトリ
  * @returns {string[]}
  */
-function listChangedFiles(from, { staged, includeUntracked }) {
-  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+function listChangedFiles(from, { staged, includeUntracked }, cwd = process.cwd()) {
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const changed = listGitPaths(['diff', '--no-ext-diff', '--name-only', '--diff-filter=d', '-z', ...(staged ? ['--cached'] : []), from, '--', ...SOURCE_PATHSPECS], root);
   const untracked = includeUntracked && !staged ? listGitPaths(['ls-files', '--others', '--exclude-standard', '-z', '--', ...SOURCE_PATHSPECS], root) : [];
   return [...changed, ...untracked].map((name) => path.join(root, name));
@@ -95,6 +96,35 @@ function readStaged(file) {
   }
 }
 
+/**
+ * ファイルのコメントを検査する
+ *
+ * 1 つのファイルの失敗で全体を止めず、どのファイルで失敗したかを示して残りを検査する。
+ *
+ * @param {string[]} files 絶対パス
+ * @param {{from: string, staged: boolean, all: boolean}} options all のときは、変わった行に限らずファイル全体を検査する
+ * @param {string} [cwd] 表示するパスの基準のディレクトリ
+ * @returns {{lines: string[], errors: string[], count: number}} lines は検出結果を 1 件 1 行に整形したもの、count は問題の件数
+ */
+function checkFiles(files, { from, staged, all }, cwd = process.cwd()) {
+  const lines = [];
+  const errors = [];
+  let count = 0;
+  for (const file of files) {
+    const label = path.relative(cwd, file).split(path.sep).join('/');
+    try {
+      const changed = all ? null : getChangedLinesFromGit(file, from, { staged });
+      const source = staged ? readStaged(file) : fs.readFileSync(file, 'utf8');
+      const findings = checkSource(source, changed && changed.added, changed ? changed.nearDeletion : undefined, loadSettings(file));
+      lines.push(...formatFindings(label, findings));
+      count += findings.length;
+    } catch (e) {
+      errors.push(`${label}: 検査に失敗した: ${e.notStaged ? e.message : e.stack || e.message}`);
+    }
+  }
+  return { lines, errors, count };
+}
+
 if (require.main === module) {
   try {
     const { values, positionals } = parseArgs({
@@ -116,22 +146,10 @@ if (require.main === module) {
     }
     const options = { staged: values.staged, includeUntracked: values['include-untracked'] };
     const files = positionals.length === 0 ? listChangedFiles(values.from, options) : expandPaths(positionals, options);
-    let count = 0;
-    let failed = 0;
-    for (const file of files) {
-      const label = path.relative(process.cwd(), file).split(path.sep).join('/');
-      // 1 つのファイルの失敗で全体を止めず、どのファイルで失敗したかを示して残りを検査する
-      try {
-        const changed = values.all ? null : getChangedLinesFromGit(file, values.from, options);
-        const source = values.staged ? readStaged(file) : fs.readFileSync(file, 'utf8');
-        const findings = checkSource(source, changed && changed.added, changed ? changed.nearDeletion : undefined, loadSettings(file));
-        formatFindings(label, findings).forEach((l) => console.log(l));
-        count += findings.length;
-      } catch (e) {
-        console.error(`${label}: 検査に失敗した: ${e.notStaged ? e.message : e.stack || e.message}`);
-        failed++;
-      }
-    }
+    const { lines, errors, count } = checkFiles(files, values);
+    lines.forEach((l) => console.log(l));
+    errors.forEach((l) => console.error(l));
+    const failed = errors.length;
     console.log(`${files.length} ファイル: 問題 ${count} 件${failed > 0 ? `、検査の失敗 ${failed} 件` : ''}`);
     process.exitCode = failed > 0 ? 2 : count > 0 ? 1 : 0;
   } catch (e) {
@@ -140,4 +158,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { formatFindings };
+module.exports = { formatFindings, listChangedFiles, checkFiles };
