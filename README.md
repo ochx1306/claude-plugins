@@ -26,7 +26,7 @@ Claude Code に、コメント・Markdown・git の操作の決まりを守ら�
 
 ## 更新
 
-GitHub から追加した環境には、プラグインの `plugin.json` の `version` が上がったときに更新が届く。
+プラグインの `plugin.json` の `version` が上がったときに更新が届く。GitHub から追加しても、ローカルのディレクトリから追加しても同じ。
 
 ## 開発
 
