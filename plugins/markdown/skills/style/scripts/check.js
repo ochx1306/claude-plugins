@@ -41,7 +41,7 @@ const UI_LABEL = /\[[^\]\n]+\](?![(\[:])/g;
 const BRACKETED = /「[^「」]*」|『[^『』]*』|（[^（）]*）|\([^()]*\)/g;
 
 /**
- * コードブロック・<pre>・数式ブロックの行を返す
+ * コードブロック・<pre>・数式ブロックの行を探す
  *
  * @param {string[]} lines
  * @param {number} start 検査を始める行の添字
@@ -100,7 +100,7 @@ function findCodeLines(lines, start) {
 }
 
 /**
- * インラインコードを目印の 1 文字に置き換えた行を返す
+ * インラインコードを目印の 1 文字に置き換える
  *
  * インラインコードは複数行にまたがることがあるため、行に分ける前の本文で置き換える。
  *
@@ -117,7 +117,7 @@ function maskInlineCode(lines, skip) {
 }
 
 /**
- * HTML タグ・リンク先を空にした行を返す
+ * HTML タグとリンク先を空の文字列に置き換える
  *
  * いずれも中の記号が記法の検査対象ではないため、取り除いてから検査する。
  *
@@ -132,7 +132,7 @@ function maskInline(text) {
 }
 
 /**
- * イタリックになる箇所を返す
+ * イタリックになる箇所を探す
  *
  * GFM では英数字に挟まれた _ は強調にならないため、snake_case などは対象外にする。
  *
@@ -147,7 +147,7 @@ function findItalics(text) {
 }
 
 /**
- * 日本語の文の中にあるダブルクォーテーションを返す
+ * 日本語の文の中にあるダブルクォーテーションを探す
  *
  * 英文の中の引用は英語の表記として正しいため、中身か前後に日本語があるものだけを対象にする。
  *
@@ -166,7 +166,7 @@ function findJapaneseQuotes(text) {
 }
 
 /**
- * 和文と英数字・インラインコード・UI 要素の [ ] が、スペースなしで接している箇所を返す
+ * 和文と英数字・インラインコード・UI 要素の [ ] が、スペースなしで接している箇所を探す
  *
  * インラインコードは目印の 1 文字を英数字と同じに扱う。
  *
@@ -186,7 +186,7 @@ function findMissingSpaces(line) {
 }
 
 /**
- * 文末の句点の有無が混ざったリストと、最後の文に句点がない項目を検出結果に追加する
+ * 文末の句点の有無が混ざったリストと、最後の文に句点がない項目を検査する
  *
  * 「：」で終わる項目は下位のリストを導く見出しの役割なので、対象から外す。
  *
@@ -196,7 +196,7 @@ function findMissingSpaces(line) {
 function checkListPeriods(items, add) {
   const targets = items.filter((item) => !/[:：]$/.test(item.end));
   for (const item of targets) {
-    if (item.end.endsWith('。') || !withoutBrackets(item.text).includes('。')) continue;
+    if (item.end.endsWith('。') || !stripBrackets(item.text).includes('。')) continue;
     add(item.line, 'list-period-last', '項目に文が 2 つ以上あるのに、最後の文に「。」がない。最後の文にも「。」を付ける');
   }
   const withPeriod = targets.filter((item) => item.end.endsWith('。'));
@@ -211,12 +211,12 @@ function checkListPeriods(items, add) {
 }
 
 /**
- * 括弧とその中身を除いた文字列を返す
+ * 括弧とその中身を取り除く
  *
  * @param {string} text
  * @returns {string}
  */
-function withoutBrackets(text) {
+function stripBrackets(text) {
   let current = text;
   for (let previous = null; previous !== current; ) {
     previous = current;
@@ -226,7 +226,7 @@ function withoutBrackets(text) {
 }
 
 /**
- * 見出しのアンカーを返す
+ * 見出しをアンカーに変換する
  *
  * GitHub の生成規則で作るため、規則の違う環境では一致しないことがある。
  *
@@ -243,7 +243,7 @@ function slugify(heading) {
 }
 
 /**
- * 文書の中でリンク先にできるアンカーを返す
+ * 文書の中でリンク先にできるアンカーを集める
  *
  * @param {string} source
  * @returns {Set<string>} 小文字にしたアンカー
@@ -277,7 +277,7 @@ function collectAnchors(source) {
  * @param {string} target
  * @returns {boolean}
  */
-function fileExists(target) {
+function isExistingFile(target) {
   try {
     return fs.readdirSync(path.dirname(target)).includes(path.basename(target));
   } catch {
@@ -286,7 +286,7 @@ function fileExists(target) {
 }
 
 /**
- * リンク先の問題を返す
+ * リンク先を検査する
  *
  * @param {string} dest リンク先
  * @param {string|undefined} filePath 検査するファイル。標準入力のときは undefined
@@ -302,7 +302,7 @@ function checkLink(dest, filePath, ownAnchors) {
   if (pathPart !== '' && !pathPart.startsWith('?')) {
     if (!filePath) return null;
     target = path.resolve(path.dirname(filePath), decode(pathPart.split('?')[0]));
-    if (!fileExists(target)) return { rule: 'broken-link', message: `リンク先のファイルがない: ${dest}` };
+    if (!isExistingFile(target)) return { rule: 'broken-link', message: `リンク先のファイルがない: ${dest}` };
     if (!MARKDOWN_FILE.test(target)) return null;
   }
   if (anchor === '' || SPECIAL_ANCHOR.test(anchor)) return null;
@@ -312,7 +312,7 @@ function checkLink(dest, filePath, ownAnchors) {
 }
 
 /**
- * パーセントエンコードを戻した文字列を返す
+ * パーセントエンコードをデコードする
  *
  * @param {string} text
  * @returns {string} 戻せないときは元の文字列
@@ -326,7 +326,7 @@ function decode(text) {
 }
 
 /**
- * Markdown の記法ルールに反する箇所を返す
+ * Markdown を記法ルールで検査する
  *
  * @param {string} source
  * @param {{noH1?: boolean, filePath?: string}} [options] noH1: タイトルを本文と別に持つ文書として、H1 をすべて検出する。filePath: 相対リンクの基準にするファイル

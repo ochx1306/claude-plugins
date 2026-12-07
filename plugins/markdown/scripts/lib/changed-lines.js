@@ -11,7 +11,7 @@ const MAX_BUFFER = 1024 * 1024 * 1024;
  * @param {string} filePath
  * @returns {Set<number>|null} git 管理外・未追跡・コミットがないときは、ファイル全体が新規なので null
  */
-function changedLinesFromGit(filePath) {
+function getChangedLinesFromGit(filePath) {
   const run = (args) =>
     execFileSync('git', args, { cwd: path.dirname(filePath), encoding: 'utf8', maxBuffer: MAX_BUFFER, stdio: ['ignore', 'pipe', 'ignore'] });
   let diff;
@@ -43,7 +43,7 @@ function changedLinesFromGit(filePath) {
  * @param {{newStart: number, lines: string[]}[]} hunks
  * @returns {Set<number>|undefined} 追加した行がファイルの中身と合わないときは undefined。編集の後にフォーマッターなどが書き換えたため
  */
-function changedLinesFromPatch(source, hunks) {
+function getChangedLinesFromPatch(source, hunks) {
   const fileLines = source.replace(/\r\n/g, '\n').split('\n');
   const changed = new Set();
   for (const hunk of hunks) {
@@ -74,4 +74,4 @@ function changedLinesFromPatch(source, hunks) {
   return changed;
 }
 
-module.exports = { changedLinesFromGit, changedLinesFromPatch };
+module.exports = { getChangedLinesFromGit, getChangedLinesFromPatch };
