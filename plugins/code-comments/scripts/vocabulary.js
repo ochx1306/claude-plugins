@@ -7,6 +7,8 @@
 //     ユーザーが承認した語を、~/.claude/ochx1306/code-comments/vocabulary.json に追加する。語彙表にある動詞なら、意味の違う述語として加える
 //   node vocabulary.js stats [ディレクトリ]
 //     git が追跡している JS・TS のファイルから、関数名の先頭の語と docblock の述語の組を集計する
+//   node vocabulary.js verify
+//     語彙表のすべての動詞の述語が、語の決まりに当たらないことを確かめる。語彙表か語の決まりを変えたときに実行する
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -69,9 +71,8 @@ function checkVerb(verb, predicate, note, words) {
     return '「名詞を動詞」の句は、接頭辞と動詞の表にある動詞でできた動詞（unescape など）だけに使える';
   }
   if (!note || note.trim() === '') return '補足を書く。同じ述語のほかの動詞や、同じ動詞のほかの述語と区別できる説明にする';
-  // 語彙表の述語で書いた summary が、禁止語や置き換えの検査に当たらないようにする
-  const conflict = [...vocabulary.banned, ...vocabulary.replacements].find((r) => new RegExp(r.pattern).test(`〜を${predicate}`));
-  if (conflict) return `「${predicate}」は語の決まり（${conflict.label || conflict.pattern}: ${conflict.reason}）に当たるため、述語にできない`;
+  const conflict = findConflict(predicate);
+  if (conflict) return `「${predicate}」は${conflict}に当たるため、述語にできない`;
   for (const [word, entry] of words) {
     if (entry.kind !== 'verb') continue;
     const same = entry.senses.find((s) => s.predicate === predicate && s.note === note);
@@ -129,6 +130,39 @@ function extractLastPredicate(summary) {
 }
 
 /**
+ * 述語が当たる語の決まりを探す
+ *
+ * 語彙表の述語で書いた summary が、禁止語や置き換えの検査に当たらないようにするため、語彙表の述語は語の決まりに当たってはならない。
+ *
+ * @param {string} predicate
+ * @returns {string|null} 当たる語の決まりの説明。当たらなければ null
+ */
+function findConflict(predicate) {
+  const rule = [...vocabulary.banned, ...vocabulary.replacements].find((r) => new RegExp(r.pattern).test(`〜を${predicate}`));
+  return rule ? `語の決まり（${rule.label || rule.pattern}: ${rule.reason}）` : null;
+}
+
+/**
+ * 語彙表のすべての動詞の述語が、語の決まりに当たらないことを検証する
+ *
+ * @returns {number} 終了コード
+ */
+function verifyVocabulary() {
+  let count = 0;
+  for (const [word, entry] of loadVocabulary().words) {
+    if (entry.kind !== 'verb') continue;
+    for (const { predicate } of entry.senses) {
+      const conflict = findConflict(predicate);
+      if (!conflict) continue;
+      console.log(`${word} の述語「${predicate}」が${conflict}に当たる`);
+      count++;
+    }
+  }
+  console.log(`述語と語の決まりの衝突: ${count} 件`);
+  return count > 0 ? 1 : 0;
+}
+
+/**
  * 関数名の先頭の語と docblock の述語の組を集計して、Markdown の表で表示する
  *
  * @param {string} dir
@@ -173,7 +207,8 @@ const [command, ...args] = process.argv.slice(2);
 if (command === 'show') process.exitCode = show(args[0]);
 else if (command === 'add') process.exitCode = add(args[0], args[1], args[2], args[3]);
 else if (command === 'stats') process.exitCode = showStats(path.resolve(args[0] || '.'));
+else if (command === 'verify') process.exitCode = verifyVocabulary();
 else {
-  console.error('使い方: vocabulary.js show [ファイル] | add verb <動詞> <述語> <補足> | add noun <名詞> | stats [ディレクトリ]');
+  console.error('使い方: vocabulary.js show [ファイル] | add verb <動詞> <述語> <補足> | add noun <名詞> | stats [ディレクトリ] | verify');
   process.exitCode = 2;
 }
