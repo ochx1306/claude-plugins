@@ -15,8 +15,8 @@
 const fs = require('fs');
 const path = require('path');
 const { loadConfig, skipsConfirmation } = require('../../../scripts/lib/config');
-const { git, gitPaths, repoRoot, currentBranch, operationInProgress, indexTree } = require('../../../scripts/lib/git');
-const { hashFile, addRecord, deleteRecord, getRecord } = require('../../../scripts/lib/commit-record');
+const { runGit, listGitPaths, getRepoRoot, getCurrentBranch, findOperationInProgress, getIndexTreeHash } = require('../../../scripts/lib/git');
+const { getFileHash, addRecord, deleteRecord, getRecord } = require('../../../scripts/lib/commit-record');
 const { getFormat, checkMessage } = require('./lib/message');
 const { readHunks, stageHunks, stageContent } = require('./lib/hunks');
 
@@ -26,7 +26,7 @@ const GENERATED = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 /**
- * パスの一覧を、コミットの判断に関わる種類ごとに分けて返す
+ * パスの一覧を、コミットの判断に関わる種類ごとに分類する
  *
  * @param {string[]} paths
  * @param {string[]} ignoredPaths
@@ -49,32 +49,32 @@ function classifyPaths(paths, ignoredPaths) {
  */
 function getStatus(root) {
   const config = loadConfig(root);
-  const { branch } = currentBranch(root);
-  const staged = gitPaths(['diff', '--cached', '--name-only', '--no-renames', '-z'], root);
-  const untracked = gitPaths(['ls-files', '--others', '--exclude-standard', '-z'], root);
+  const { branch } = getCurrentBranch(root);
+  const staged = listGitPaths(['diff', '--cached', '--name-only', '--no-renames', '-z'], root);
+  const untracked = listGitPaths(['ls-files', '--others', '--exclude-standard', '-z'], root);
   const format = getFormat(config.commit);
   return {
     repo: root,
     branch,
     detached: branch === null,
     protectedBranch: config.protectedBranches.includes(branch),
-    operation: operationInProgress(root),
+    operation: findOperationInProgress(root),
     configError: config.error || format.error,
     format: format.regex ? format.regex.source : null,
     ignoredPaths: config.commit.ignoredPaths,
     auto: config.commit.auto,
-    autoBlockers: config.commit.auto ? autoBlockers(root, config, branch) : [],
+    autoBlockers: config.commit.auto ? listAutoBlockers(root, config, branch) : [],
     staged,
     stagedSignals: classifyPaths(staged, config.commit.ignoredPaths),
-    unstaged: gitPaths(['diff', '--name-only', '-z'], root),
+    unstaged: listGitPaths(['diff', '--name-only', '-z'], root),
     untracked,
     untrackedSignals: classifyPaths(untracked, config.commit.ignoredPaths),
-    recentSubjects: git(['log', '--format=%s', '-10'], root).stdout.split('\n').filter(Boolean),
+    recentSubjects: runGit(['log', '--format=%s', '-10'], root).stdout.split('\n').filter(Boolean),
   };
 }
 
 /**
- * 自動モードでコミットできない状況の理由を返す
+ * 自動モードでコミットできない状況の理由を一覧にする
  *
  * どれもメッセージやステージを直しても解消しないため、自動モードではコミットせずに終える。保護ブランチでも、設定でコミットの確認を省いていれば対象にしない。
  *
@@ -83,16 +83,16 @@ function getStatus(root) {
  * @param {string|null} branch
  * @returns {string[]}
  */
-function autoBlockers(root, config, branch) {
+function listAutoBlockers(root, config, branch) {
   const blockers = [];
-  if (operationInProgress(root)) blockers.push(`${operationInProgress(root)} の途中`);
+  if (findOperationInProgress(root)) blockers.push(`${findOperationInProgress(root)} の途中`);
   if (branch === null) blockers.push('HEAD がブランチを指していない');
   if (config.protectedBranches.includes(branch) && !skipsConfirmation(config, 'commit')) blockers.push(`${branch} は保護ブランチ`);
   return blockers;
 }
 
 /**
- * メッセージとステージ内容の問題を返す
+ * メッセージとステージ内容を検査する
  *
  * errors はコミットを止める。warnings は人が見るべき問題の可能性で、自動モードではサブエージェントにレビューさせる。notes は誤検出を含み、AI が自分で見直す。
  *
@@ -104,12 +104,12 @@ function autoBlockers(root, config, branch) {
 function inspect(root, message, amend) {
   const config = loadConfig(root);
   const { auto } = config.commit;
-  const staged = gitPaths(['diff', '--cached', '--name-only', '--no-renames', '-z'], root);
-  const untracked = gitPaths(['ls-files', '--others', '--exclude-standard', '-z'], root);
+  const staged = listGitPaths(['diff', '--cached', '--name-only', '--no-renames', '-z'], root);
+  const untracked = listGitPaths(['ls-files', '--others', '--exclude-standard', '-z'], root);
   const { errors, notes } = checkMessage(message, { commit: config.commit, untrackedPaths: untracked });
   const warnings = [];
   const signals = classifyPaths(staged, config.commit.ignoredPaths);
-  const tree = indexTree(root);
+  const tree = getIndexTreeHash(root);
 
   if (config.error) errors.push(config.error);
   if (tree === null) errors.push('コンフリクトが残っている');
@@ -118,17 +118,17 @@ function inspect(root, message, amend) {
 
   // 手動のモードではユーザーが承認の前に判断できるため、警告にとどめる
   if (auto) {
-    errors.push(...autoBlockers(root, config, currentBranch(root).branch).map((reason) => `自動モードでコミットできない: ${reason}`));
+    errors.push(...listAutoBlockers(root, config, getCurrentBranch(root).branch).map((reason) => `自動モードでコミットできない: ${reason}`));
     if (amend) errors.push('自動モードでコミットできない: --amend は使わない');
   } else {
-    if (operationInProgress(root)) warnings.push(`${operationInProgress(root)} の途中`);
-    if (currentBranch(root).branch === null) warnings.push('HEAD がブランチを指していない');
+    if (findOperationInProgress(root)) warnings.push(`${findOperationInProgress(root)} の途中`);
+    if (getCurrentBranch(root).branch === null) warnings.push('HEAD がブランチを指していない');
   }
   if (signals.sensitive.length > 0) warnings.push(`機密の可能性があるファイルがステージされている: ${signals.sensitive.join(', ')}`);
   if (signals.gitignore.length > 0 && staged.length > signals.gitignore.length) warnings.push('.gitignore の変更と他の変更が同じコミットにある');
   if (signals.generated.length > 0 && staged.length > signals.generated.length) warnings.push(`生成物やロックファイルと実装の変更が同じコミットにある: ${signals.generated.join(', ')}`);
   if (staged.length >= config.commit.maxFiles) warnings.push(`ファイル数が ${config.commit.maxFiles} 以上（${staged.length}）`);
-  if (!auto && amend && git(['branch', '-r', '--contains', 'HEAD'], root).stdout.trim() !== '') {
+  if (!auto && amend && runGit(['branch', '-r', '--contains', 'HEAD'], root).stdout.trim() !== '') {
     warnings.push('push 済みのコミットを --amend しようとしている');
   }
 
@@ -138,7 +138,7 @@ function inspect(root, message, amend) {
     warnings,
     notes,
     staged,
-    unstaged: gitPaths(['diff', '--name-only', '-z'], root),
+    unstaged: listGitPaths(['diff', '--name-only', '-z'], root),
     untracked,
     tree,
   };
@@ -151,12 +151,12 @@ function inspect(root, message, amend) {
  * @returns {number}
  */
 function getAmendedFileCount(root) {
-  const base = git(['rev-parse', '-q', '--verify', 'HEAD~1'], root).status === 0 ? 'HEAD~1' : EMPTY_TREE;
-  return gitPaths(['diff', '--cached', '--name-only', '--no-renames', '-z', base], root).length;
+  const base = runGit(['rev-parse', '-q', '--verify', 'HEAD~1'], root).status === 0 ? 'HEAD~1' : EMPTY_TREE;
+  return listGitPaths(['diff', '--cached', '--name-only', '--no-renames', '-z', base], root).length;
 }
 
 /**
- * メッセージとステージ内容の検査の結果を返す
+ * メッセージとステージ内容の検査を実行する
  *
  * 問題がなければ、hook が照合する検査の記録を書き込む。
  *
@@ -167,7 +167,7 @@ function getAmendedFileCount(root) {
  */
 function runCheck(root, messageFile, amend) {
   deleteRecord(root);
-  const messageHash = hashFile(messageFile);
+  const messageHash = getFileHash(messageFile);
   if (messageHash === null) return { ok: false, errors: [`${messageFile} を読めない`], warnings: [], notes: [] };
 
   const message = fs.readFileSync(messageFile, 'utf8');
@@ -199,11 +199,11 @@ function runCheck(root, messageFile, amend) {
  * @param {string} verdict pass か fail
  * @returns {object}
  */
-function runReview(root, messageFile, verdict) {
+function addReview(root, messageFile, verdict) {
   if (!['pass', 'fail'].includes(verdict)) return { ok: false, errors: ['--verdict は pass か fail にする'] };
   const record = getRecord(root);
   if (record === null) return { ok: false, errors: ['検査の記録がない。先に check を実行する'] };
-  if (hashFile(messageFile) !== record.messageHash || indexTree(root) !== record.tree) {
+  if (getFileHash(messageFile) !== record.messageHash || getIndexTreeHash(root) !== record.tree) {
     return { ok: false, errors: ['メッセージかステージ内容が検査のあとで変わっている。check からやり直す'] };
   }
   addRecord(root, { ...record, review: { verdict } });
@@ -218,7 +218,7 @@ const [subcommand, ...args] = process.argv.slice(2);
  * @param {string} name
  * @returns {string|undefined} オプションがなければ undefined
  */
-function optionValue(name) {
+function getOptionValue(name) {
   return args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 }
 
@@ -234,7 +234,7 @@ function toRepoPath(root, target) {
 }
 
 /**
- * ステージしていない変更のまとまりの一覧を返す
+ * ステージしていない変更のまとまりを一覧にする
  *
  * 番号と差分のハッシュ値は、パスで絞っても変わらないよう、すべての変更から決める。stage はすべての変更で番号を照合するため。
  *
@@ -254,24 +254,24 @@ function listHunks(root, paths) {
   };
 }
 
-const root = repoRoot(process.cwd());
+const root = getRepoRoot(process.cwd());
 let output;
 if (root === null) {
   output = { ok: false, errors: ['git リポジトリの中で実行する'] };
 } else if (subcommand === 'status') {
   output = getStatus(root);
-} else if (subcommand === 'check' && optionValue('--message')) {
-  output = runCheck(root, path.resolve(optionValue('--message')), args.includes('--amend'));
-} else if (subcommand === 'review' && optionValue('--message') && optionValue('--verdict')) {
-  output = runReview(root, path.resolve(optionValue('--message')), optionValue('--verdict'));
+} else if (subcommand === 'check' && getOptionValue('--message')) {
+  output = runCheck(root, path.resolve(getOptionValue('--message')), args.includes('--amend'));
+} else if (subcommand === 'review' && getOptionValue('--message') && getOptionValue('--verdict')) {
+  output = addReview(root, path.resolve(getOptionValue('--message')), getOptionValue('--verdict'));
 } else if (subcommand === 'hunks') {
   output = listHunks(root, args);
-} else if (subcommand === 'stage' && optionValue('--diff')) {
+} else if (subcommand === 'stage' && getOptionValue('--diff')) {
   const ids = args.filter((a, i) => a !== '--diff' && args[i - 1] !== '--diff').map(Number);
-  const result = ids.some((id) => !Number.isInteger(id)) ? { error: '番号は整数で指定する' } : stageHunks(root, optionValue('--diff'), ids);
+  const result = ids.some((id) => !Number.isInteger(id)) ? { error: '番号は整数で指定する' } : stageHunks(root, getOptionValue('--diff'), ids);
   output = { ok: !result.error, ...(result.error ? { errors: [result.error] } : { staged: result.staged }) };
-} else if (subcommand === 'stage-content' && args[0] && optionValue('--from')) {
-  const result = stageContent(root, toRepoPath(root, args[0]), path.resolve(optionValue('--from')));
+} else if (subcommand === 'stage-content' && args[0] && getOptionValue('--from')) {
+  const result = stageContent(root, toRepoPath(root, args[0]), path.resolve(getOptionValue('--from')));
   output = { ok: !result.error, ...(result.error ? { errors: [result.error] } : {}) };
 } else {
   output = {

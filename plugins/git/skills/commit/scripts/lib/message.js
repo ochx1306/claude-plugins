@@ -32,21 +32,21 @@ function getFormat(commit) {
 }
 
 /**
- * メッセージから検査の対象の行を返す
+ * メッセージから検査の対象の行を抜き出す
  *
  * Co-Authored-By などのトレーラーはメッセージの内容ではないため除く。トレーラーは最後の段落にだけ書くものなので、タイトルとそれより前の段落の行は、fix: のようにトレーラーと同じ形でも除かない。
  *
  * @param {string} message
  * @returns {string[]}
  */
-function contentLines(message) {
+function extractContentLines(message) {
   const lines = message.replace(/\s+$/, '').split(/\r?\n/);
   const lastParagraph = lines.findLastIndex((line) => line.trim() === '') + 1;
   return lines.filter((line, i) => i === 0 || i < lastParagraph || !TRAILER.test(line));
 }
 
 /**
- * メッセージに含まれる、ファイルのパスらしい文字列を返す
+ * メッセージに含まれる、ファイルのパスらしい文字列を探す
  *
  * @param {string} text
  * @returns {string[]}
@@ -58,7 +58,7 @@ function findFileLikeNames(text) {
 }
 
 /**
- * コミットメッセージの問題を返す
+ * コミットメッセージを検査する
  *
  * errors はコミットを止める機械的な違反。notes は誤検出を含むため、AI が内容を見て判断する。
  *
@@ -89,7 +89,7 @@ function checkMessage(message, { commit, untrackedPaths }) {
     notes.push(`タイトルが ${commit.titleMaxLength} 文字を超えている`);
   }
 
-  const content = contentLines(lines.join('\n')).join('\n');
+  const content = extractContentLines(lines.join('\n')).join('\n');
   for (const word of vocabulary.history) {
     if (content.includes(word)) notes.push(`経緯を書いている可能性がある語: ${word}`);
   }

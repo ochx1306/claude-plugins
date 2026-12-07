@@ -1,7 +1,7 @@
 // commit スキルの検査結果の記録。検査したメッセージとステージ内容のままコミットされることを、hook が確かめるために使う。
 const crypto = require('crypto');
 const fs = require('fs');
-const { gitStatePath } = require('./git');
+const { getGitStatePath } = require('./git');
 
 const RECORD_FILE = 'claude-commit-check.json';
 
@@ -11,7 +11,7 @@ const RECORD_FILE = 'claude-commit-check.json';
  * @param {string} filePath
  * @returns {string|null} 読めなければ null
  */
-function hashFile(filePath) {
+function getFileHash(filePath) {
   try {
     return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
   } catch {
@@ -26,7 +26,7 @@ function hashFile(filePath) {
  * @param {{messageHash: string, tree: string, amend: boolean, title: string, fileCount: number, warnings: string[]}} record
  */
 function addRecord(dir, record) {
-  fs.writeFileSync(gitStatePath(dir, RECORD_FILE), JSON.stringify(record));
+  fs.writeFileSync(getGitStatePath(dir, RECORD_FILE), JSON.stringify(record));
 }
 
 /**
@@ -35,7 +35,7 @@ function addRecord(dir, record) {
  * @param {string} dir
  */
 function deleteRecord(dir) {
-  fs.rmSync(gitStatePath(dir, RECORD_FILE), { force: true });
+  fs.rmSync(getGitStatePath(dir, RECORD_FILE), { force: true });
 }
 
 /**
@@ -46,10 +46,10 @@ function deleteRecord(dir) {
  */
 function getRecord(dir) {
   try {
-    return JSON.parse(fs.readFileSync(gitStatePath(dir, RECORD_FILE), 'utf8'));
+    return JSON.parse(fs.readFileSync(getGitStatePath(dir, RECORD_FILE), 'utf8'));
   } catch {
     return null;
   }
 }
 
-module.exports = { hashFile, addRecord, deleteRecord, getRecord };
+module.exports = { getFileHash, addRecord, deleteRecord, getRecord };

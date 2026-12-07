@@ -19,7 +19,7 @@ const DEFAULT_COMMIT = {
 };
 
 /**
- * パスを比較できる形に変換する
+ * パスを比較できる形に正規化する
  *
  * @param {string} target
  * @returns {string}
@@ -43,7 +43,7 @@ function isInside(repoRoot, rulePath) {
 }
 
 /**
- * リポジトリに適用する設定を返す
+ * リポジトリに適用する設定を読み込む
  *
  * repos の path に一致するルールのうち最も長いものを、最上位の設定に重ねる。
  *

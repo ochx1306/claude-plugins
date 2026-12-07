@@ -8,8 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { CONFIG_PATH, CONFIRMED_SUBCOMMANDS, loadConfig, skipsConfirmation } = require('./lib/config');
-const { repoRoot, currentBranch, upstreamOf, hasUncommittedChanges, isRef, operationInProgress, indexTree } = require('./lib/git');
-const { hashFile, getRecord } = require('./lib/commit-record');
+const { getRepoRoot, getCurrentBranch, getUpstream, hasUncommittedChanges, isRef, findOperationInProgress, getIndexTreeHash } = require('./lib/git');
+const { getFileHash, getRecord } = require('./lib/commit-record');
 
 const SEPARATORS = ';|&()\n';
 const CD_COMMANDS = ['cd', 'chdir', 'pushd', 'sl', 'set-location'];
@@ -30,7 +30,7 @@ const BULK_ADD_ARGS = ['-A', '--all', '-u', '--update', '.', './', ':/'];
 const SKILL_GUIDE = '/git:commit スキルで検査してから git commit -F <メッセージのファイル> を単独で実行する';
 
 /**
- * コマンド文字列をコマンドごとのトークン列に変換する
+ * コマンド文字列を、コマンドごとのトークンに分割する
  *
  * ヒアドキュメントと PowerShell のヒア文字列はコミットメッセージなどの本文のため、先に削除する。
  *
@@ -84,7 +84,7 @@ function tokenize(command) {
 }
 
 /**
- * パスを現在のディレクトリからの絶対パスに変換する
+ * パスを、現在のディレクトリから絶対パスに解決する
  *
  * Git Bash の /c/dev 形式は Node と git.exe が解釈できないため、Windows では C:/dev 形式に変換する。
  *
@@ -100,7 +100,7 @@ function resolveDir(dir, target) {
 }
 
 /**
- * git コマンドのサブコマンドと実行ディレクトリを返す
+ * git コマンドのサブコマンドと実行ディレクトリを解析する
  *
  * @param {string[]} tokens
  * @param {string|null} dir
@@ -155,14 +155,14 @@ function hasOption(args, short, longs) {
 }
 
 /**
- * git コマンドが破棄操作なら、その名前と説明を返す
+ * git コマンドに当たる破棄操作を探す
  *
  * 未コミットの変更がない git reset --hard、git branch -D、git rebase は、reflog から戻せるため対象にしない。
  *
  * @param {{subcommand: string|undefined, args: string[], dir: string|null}} command
  * @returns {{name: string, description: string}|null}
  */
-function destructiveOperation({ subcommand, args, dir }) {
+function findDestructiveOperation({ subcommand, args, dir }) {
   const positional = args.filter((a) => !a.startsWith('-'));
   if (subcommand === 'push') {
     if (hasOption(args, 'n', ['--dry-run'])) return null;
@@ -207,13 +207,13 @@ function destructiveOperation({ subcommand, args, dir }) {
  * @param {string[]} args
  * @returns {boolean} git rebase <upstream> <branch> の形なら true
  */
-function rebaseSwitchesBranch(args) {
+function switchesBranch(args) {
   const positional = args.filter((a, i) => !a.startsWith('-') && !REBASE_VALUE_OPTIONS.includes(args[i - 1]));
   return positional.length >= 2;
 }
 
 /**
- * コマンド文字列に含まれる、確認の対象の git コマンドを返す
+ * コマンド文字列に含まれる、確認の対象の git コマンドを探す
  *
  * cd と git -C を順に追い、実行するディレクトリを判定する。
  * 同じコマンド文字列で先にブランチを切り替えると今のブランチでは判定できないため、switched で示す。
@@ -246,10 +246,10 @@ function findTargets(command, cwd) {
 
     const git = parseGit(tokens, dir);
     if (git.subcommand === 'switch' || git.subcommand === 'checkout') switched = true;
-    if (git.subcommand === 'rebase' && rebaseSwitchesBranch(git.args)) switched = true;
+    if (git.subcommand === 'rebase' && switchesBranch(git.args)) switched = true;
     if (git.subcommand === 'add' && git.args.some((a) => BULK_ADD_ARGS.includes(a))) bulkAdds.push({ dir: git.dir });
     if (createsCommit(git.subcommand, git.args)) commits.push({ ...git, switched });
-    const destructive = destructiveOperation(git);
+    const destructive = findDestructiveOperation(git);
     if (destructive) destructives.push({ ...destructive, dir: git.dir });
   }
   return {
@@ -260,7 +260,7 @@ function findTargets(command, cwd) {
 }
 
 /**
- * スキルの手順で許可する git commit の引数を返す
+ * スキルの手順で許可する git commit の引数を解析する
  *
  * @param {string[]} args
  * @returns {{messageFile: string|null, amend: boolean, unknown: string[]}}
@@ -278,7 +278,7 @@ function parseCommitArgs(args) {
 }
 
 /**
- * git commit が検査の記録と一致するかを判定する
+ * git commit が検査の記録と一致するかを検証する
  *
  * 自動モードは、検査の時点と実行の時点の両方で設定が有効なときだけ、承認を挟まずに通す。
  *
@@ -287,7 +287,7 @@ function parseCommitArgs(args) {
  * @returns {{denied: string}|{approval: string}|{allowed: string}}
  */
 function verifySkillCommit(commit, config) {
-  if (repoRoot(commit.dir) === null) return { denied: `コミットするリポジトリを判定できない。${SKILL_GUIDE}` };
+  if (getRepoRoot(commit.dir) === null) return { denied: `コミットするリポジトリを判定できない。${SKILL_GUIDE}` };
   if (!commit.sole) return { denied: `git commit を他のコマンドと続けて実行できない。${SKILL_GUIDE}` };
 
   const { messageFile, amend, unknown } = parseCommitArgs(commit.args);
@@ -297,10 +297,10 @@ function verifySkillCommit(commit, config) {
   const record = getRecord(commit.dir);
   if (record === null) return { denied: `検査の記録がない。${SKILL_GUIDE}` };
   const messagePath = resolveDir(commit.dir, messageFile);
-  if (messagePath === null || hashFile(messagePath) !== record.messageHash) {
+  if (messagePath === null || getFileHash(messagePath) !== record.messageHash) {
     return { denied: `メッセージが検査のあとで変わっている。${SKILL_GUIDE}` };
   }
-  if (indexTree(commit.dir) !== record.tree) {
+  if (getIndexTreeHash(commit.dir) !== record.tree) {
     return { denied: `ステージ内容が検査のあとで変わっている。${SKILL_GUIDE}` };
   }
   if (amend !== record.amend) return { denied: `--amend の有無が検査と違う。${SKILL_GUIDE}` };
@@ -333,7 +333,7 @@ function isUpstreamFastForward(commit, branch) {
   if (!['pull', 'merge'].includes(subcommand) || !args.includes('--ff-only')) return false;
   if (args.some((a) => a.startsWith('-') && !FAST_FORWARD_OPTIONS.includes(a))) return false;
   const positional = args.filter((a) => !a.startsWith('-'));
-  const upstream = upstreamOf(commit.dir);
+  const upstream = getUpstream(commit.dir);
   const remote = upstream ? upstream.remote : 'origin';
   if (subcommand === 'pull') {
     if (positional.length === 0) return upstream !== null;
@@ -350,11 +350,11 @@ function isUpstreamFastForward(commit, branch) {
  * @param {{protectedBranches: string[], skipConfirmation: string[], error: string|null}} config
  * @returns {string|null} 確認が不要なら null
  */
-function protectionReason(commit, config) {
+function getProtectionReason(commit, config) {
   if (config.error) return `${config.error}ため、保護ブランチを判定できない`;
   if (config.protectedBranches.length === 0 || skipsConfirmation(config, commit.subcommand)) return null;
   if (commit.switched) return '同じコマンドでブランチを切り替えるため、コミット先のブランチを判定できない';
-  const { branch, known } = currentBranch(commit.dir);
+  const { branch, known } = getCurrentBranch(commit.dir);
   if (!known) return 'コミット先のブランチを判定できない';
   if (!config.protectedBranches.includes(branch) || isUpstreamFastForward(commit, branch)) return null;
   return `${branch} は保護ブランチ（${CONFIG_PATH} の protectedBranches）`;
@@ -375,26 +375,26 @@ const confirmations = [];
 const allowances = [];
 
 for (const { dir } of bulkAdds) {
-  if (loadConfig(repoRoot(dir)).commit.enforce) {
+  if (loadConfig(getRepoRoot(dir)).commit.enforce) {
     denials.push('git add は対象のファイルを明示する（-A、-u、. を使わない）');
   }
 }
 
 for (const commit of commits) {
-  const config = loadConfig(repoRoot(commit.dir));
+  const config = loadConfig(getRepoRoot(commit.dir));
   // 進行中の操作を完了するコミットのメッセージは git が用意するため、スキルを通さない
-  if (commit.subcommand === 'commit' && config.commit.enforce && operationInProgress(commit.dir) === null) {
+  if (commit.subcommand === 'commit' && config.commit.enforce && findOperationInProgress(commit.dir) === null) {
     const result = verifySkillCommit(commit, config);
     if (result.denied) denials.push(result.denied);
     else if (result.allowed) allowances.push(result.allowed);
     else confirmations.push(result.approval);
   }
-  const reason = protectionReason(commit, config);
+  const reason = getProtectionReason(commit, config);
   if (reason) confirmations.push(reason);
 }
 
 for (const { name, description, dir } of destructives) {
-  if (!skipsConfirmation(loadConfig(repoRoot(dir)), name)) confirmations.push(`破棄操作の確認: ${description}（${name}）`);
+  if (!skipsConfirmation(loadConfig(getRepoRoot(dir)), name)) confirmations.push(`破棄操作の確認: ${description}（${name}）`);
 }
 
 if (denials.length === 0 && confirmations.length === 0 && allowances.length === 0) process.exit(0);
