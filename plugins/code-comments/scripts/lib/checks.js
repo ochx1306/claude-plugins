@@ -38,6 +38,8 @@ const INLINE_ANNOTATION = /^@(?:var|type)\b/;
 // 直後の宣言を説明しない docblock。単独で置く書き方のため、孤立の検査から除く
 const STANDALONE_TAG = /^@(?:typedef|callback|import|file|fileoverview|overview|module|license|packageDocumentation)\b/;
 const INHERIT_DOC = /@inheritdoc\b/i;
+// docblock 以外のコメントの本文の行数の上限。コメントを最小限にする原則を、機械的に判定できる形にしたもの
+const MAX_COMMENT_LINES = 3;
 
 /**
  * 関数宣言を探す
@@ -540,6 +542,51 @@ function checkCommentText(comment, isDoc) {
 }
 
 /**
+ * docblock 以外のコメントの行数を検査する
+ *
+ * 続いた行コメントは 1 つのコメントとして数える。本文のない行は数えないため、記号だけの行の書き方で結果は変わらない。
+ * ファイルの先頭のコメントは、ファイルの使い方の説明に使うため対象にしない。
+ *
+ * @param {string[]} lines
+ * @param {{line: number, column: number, text: string}[]} lineComments
+ * @param {{start: number, end: number, isDoc: boolean, lines: {line: number, text: string}[]}[]} blocks
+ * @param {Set<number>} commentOnly コメントだけの行の行番号
+ * @param {(line: number) => boolean} isAdded
+ * @returns {{line: number, rule: string, message: string}[]}
+ */
+function checkCommentLength(lines, lineComments, blocks, commentOnly, isAdded) {
+  const docLines = new Set(blocks.filter((b) => b.isDoc).flatMap((b) => b.lines.map((l) => l.line)));
+  const firstCode = lines.findIndex((text, i) => {
+    const line = i + 1;
+    if (commentOnly.has(line) || docLines.has(line)) return false;
+    return !/^\s*(?:#!.*|['"]use strict['"];?\s*)?$/.test(text);
+  }) + 1;
+  const isHeader = (end) => firstCode === 0 || end < firstCode;
+
+  const comments = [];
+  let run = null;
+  for (const c of lineComments) {
+    if (!commentOnly.has(c.line)) continue;
+    if (run && c.line === run.end + 1) {
+      run.end = c.line;
+      run.lines.push(c);
+    } else {
+      run = { start: c.line, end: c.line, lines: [c] };
+      comments.push(run);
+    }
+  }
+  comments.push(...blocks.filter((b) => !b.isDoc));
+
+  const findings = [];
+  for (const c of comments) {
+    const count = c.lines.filter((l) => l.text !== '').length;
+    if (count <= MAX_COMMENT_LINES || isHeader(c.end) || !c.lines.some((l) => isAdded(l.line))) continue;
+    findings.push({ line: c.start, rule: 'long-comment', message: `コメントが ${count} 行ある。コードを読んでもわからないことだけを、1〜2 文に絞る` });
+  }
+  return findings;
+}
+
+/**
  * 追加された行のコメントを検査する
  *
  * @param {string} source
@@ -564,7 +611,9 @@ function checkSource(source, added, nearDeletion = new Set(), settings = loadSet
   const docs = blocks.filter((b) => b.isDoc);
   const functionDocEnds = new Set(findFunctions(lines, stringLines).map((fn) => findLineAbove(lines, fn.line)));
   findings.push(...checkFunctions(lines, stringLines, new Map(docs.map((b) => [b.end, b])), isAdded, isChanged, settings, getTokens));
-  findings.push(...checkPlacement(lines, docs, findCommentOnlyLines(lines, lineComments, blocks), isChanged));
+  const commentOnly = findCommentOnlyLines(lines, lineComments, blocks);
+  findings.push(...checkPlacement(lines, docs, commentOnly, isChanged));
+  findings.push(...checkCommentLength(lines, lineComments, blocks, commentOnly, isAdded));
 
   for (const c of lineComments) {
     if (isAdded(c.line)) findings.push(...checkCommentText(c, false));
