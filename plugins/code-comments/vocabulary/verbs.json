@@ -178,6 +178,15 @@
   "run": [
     { "predicate": "実行する", "note": "処理やコマンドを動かす" }
   ],
+  "skip": [
+    { "predicate": "読み飛ばす", "note": "決まった要素を飛ばして先へ進む" }
+  ],
+  "switch": [
+    { "predicate": "切り替える", "note": "別のものに切り替える" }
+  ],
+  "stage": [
+    { "predicate": "ステージする", "note": "git のステージに変更を追加する" }
+  ],
   "put": [
     { "predicate": "格納する", "note": "キーや位置を決めて入れる" }
   ],

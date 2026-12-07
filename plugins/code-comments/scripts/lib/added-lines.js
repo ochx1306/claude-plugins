@@ -11,7 +11,7 @@ const MAX_BUFFER = 1024 * 1024 * 1024;
  * @param {{staged?: boolean}} [options] staged が真なら、作業ツリーではなくステージした内容と比べる
  * @returns {{added: Set<number>, nearDeletion: Set<number>}|null} nearDeletion は、行を削除しただけの箇所の前後の行。git 管理外・未追跡・コミットがないときは、ファイル全体が新規なので null
  */
-function changedLinesFromGit(filePath, from = 'HEAD', { staged = false } = {}) {
+function getChangedLinesFromGit(filePath, from = 'HEAD', { staged = false } = {}) {
   const run = (args) =>
     execFileSync('git', args, { cwd: path.dirname(filePath), encoding: 'utf8', maxBuffer: MAX_BUFFER, stdio: ['ignore', 'pipe', 'ignore'] });
   let diff;
@@ -42,7 +42,7 @@ function changedLinesFromGit(filePath, from = 'HEAD', { staged = false } = {}) {
  * @param {{newStart: number, lines: string[]}[]} hunks
  * @returns {{added: Set<number>, nearDeletion: Set<number>}|undefined} 追加した行がファイルの中身と合わないときは undefined。編集の後にフォーマッターなどが書き換えたため
  */
-function changedLinesFromPatch(source, hunks) {
+function getChangedLinesFromPatch(source, hunks) {
   const fileLines = source.replace(/\r\n/g, '\n').split('\n');
   const added = new Set();
   const nearDeletion = new Set();
@@ -83,7 +83,7 @@ function changedLinesFromPatch(source, hunks) {
  * @param {Set<number>|null} [gitAdded] git の差分で追加した行。replace_all でない編集の出現位置を、この行に重なるものに絞る
  * @returns {Set<number>|undefined} new_string がファイル内に見つからないときは undefined
  */
-function addedLinesFromEdits(source, edits, gitAdded = null) {
+function getAddedLinesFromEdits(source, edits, gitAdded = null) {
   const text = source.replace(/\r\n/g, '\n');
   const added = new Set();
   for (const { newString, replaceAll } of edits) {
@@ -108,4 +108,4 @@ function addedLinesFromEdits(source, edits, gitAdded = null) {
   return added;
 }
 
-module.exports = { changedLinesFromGit, changedLinesFromPatch, addedLinesFromEdits };
+module.exports = { getChangedLinesFromGit, getChangedLinesFromPatch, getAddedLinesFromEdits };

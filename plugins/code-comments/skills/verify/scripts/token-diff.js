@@ -10,7 +10,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');
-const { diffHunks } = require('./lib/tokens');
+const { findDiffHunks } = require('./lib/tokens');
 const { tokenizeJs } = require('./lib/tokenize-js');
 
 const PLAIN_JS = new Set(['js', 'mjs', 'cjs']);
@@ -23,18 +23,18 @@ const MAX_DISPLAY_LENGTH = 300;
 const EXIT = { same: 0, different: 1, failed: 2 };
 
 /**
- * git を実行して標準出力を返す
+ * git を実行する
  *
  * @param {string[]} args
  * @param {string} cwd
  * @returns {Buffer}
  */
-function git(args, cwd) {
+function runGit(args, cwd) {
   return execFileSync('git', args, { cwd, maxBuffer: MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 /**
- * ファイルの内容を文字列に変換する
+ * ファイルの内容を文字列にデコードする
  *
  * UTF-8 以外のバイト列を置換文字にすると、違うバイト列が同じ文字列になるため、1 バイトずつ別の文字にする。
  *
@@ -57,12 +57,12 @@ function decode(buffer) {
  * @param {string} filePath
  * @returns {string} 小文字の拡張子
  */
-function extensionOf(filePath) {
+function getExtension(filePath) {
   return path.extname(filePath).slice(1).toLowerCase();
 }
 
 /**
- * ソースをトークン列に変換する
+ * ソースをトークンに分割する
  *
  * 通常の JS は JSX を含むことがあるため、JSX を許可する。TS の <T>x は型アサーションのため許可しない。
  *
@@ -72,21 +72,21 @@ function extensionOf(filePath) {
  * @throws {Error} 解析できないとき
  */
 function tokenize(filePath, source) {
-  const ext = extensionOf(filePath);
+  const ext = getExtension(filePath);
   if (PLAIN_JS.has(ext) || JSX.has(ext)) return tokenizeJs(source, true);
   if (TS.has(ext)) return tokenizeJs(source, false);
   throw new Error('対象外の拡張子');
 }
 
 /**
- * トークン区間の行番号の表示を返す
+ * トークン区間の行番号を、表示の文字列に整形する
  *
  * @param {number[]} lines
  * @param {number} start
  * @param {number} end 含まない
  * @returns {string}
  */
-function lineRange(lines, start, end) {
+function formatLineRange(lines, start, end) {
   if (start >= end) {
     const near = lines[start] === undefined ? lines[lines.length - 1] || 0 : lines[start];
     return `なし（${near}行目付近）`;
@@ -95,7 +95,7 @@ function lineRange(lines, start, end) {
 }
 
 /**
- * トークン区間を 1 行の表示に変換する
+ * トークン区間を 1 行の表示に連結する
  *
  * @param {string[]} tokens
  * @param {number} start
@@ -108,7 +108,7 @@ function joinTokens(tokens, start, end) {
 }
 
 /**
- * 1 組のソースを比べた結果の行を返す
+ * 1 組のソースを比較する
  *
  * @param {{label: string, beforePath: string, afterPath: string, before: string, after: string}} pair
  * @returns {{status: 'same'|'different'|'failed', lines: string[]}}
@@ -126,13 +126,13 @@ function compare({ label, beforePath, afterPath, before, after }) {
   } catch (e) {
     return { status: 'failed', lines: [`[ERROR] ${label}: 変更後を解析できない（${e.message}）`] };
   }
-  const hunks = diffHunks(a.tokens, b.tokens);
+  const hunks = findDiffHunks(a.tokens, b.tokens);
   if (hunks.length === 0) {
     return { status: 'same', lines: [`[OK] ${label}（${a.tokens.length} トークン一致）`] };
   }
   const lines = [`[NG] ${label}（差分 ${hunks.length} か所・トークン数 ${a.tokens.length} → ${b.tokens.length}）`];
   for (const [aStart, aEnd, bStart, bEnd] of hunks) {
-    lines.push(`  変更前 ${lineRange(a.lines, aStart, aEnd)} / 変更後 ${lineRange(b.lines, bStart, bEnd)}`);
+    lines.push(`  変更前 ${formatLineRange(a.lines, aStart, aEnd)} / 変更後 ${formatLineRange(b.lines, bStart, bEnd)}`);
     if (aStart < aEnd) lines.push(`    - ${joinTokens(a.tokens, aStart, aEnd)}`);
     if (bStart < bEnd) lines.push(`    + ${joinTokens(b.tokens, bStart, bEnd)}`);
   }
@@ -140,16 +140,16 @@ function compare({ label, beforePath, afterPath, before, after }) {
 }
 
 /**
- * 2 つの版の間で変わったファイルの組を返す
+ * 2 つの版の間で変わったファイルの組を一覧にする
  *
  * @param {string} root
  * @param {string} from
  * @param {string|undefined} to 省略すると作業ツリーと比べ、未追跡のファイルも含める
  * @returns {{beforePath: string|null, afterPath: string|null}[]}
  */
-function changedFiles(root, from, to) {
+function listChangedFiles(root, from, to) {
   const revs = to ? [from, to] : [from];
-  const fields = git(['diff', '--name-status', '-z', '-M', '--no-ext-diff', ...revs, '--', ...PATHSPECS], root).toString('utf8').split('\0');
+  const fields = runGit(['diff', '--name-status', '-z', '-M', '--no-ext-diff', ...revs, '--', ...PATHSPECS], root).toString('utf8').split('\0');
   const files = [];
   for (let i = 0; i + 1 < fields.length; ) {
     const status = fields[i][0];
@@ -166,14 +166,14 @@ function changedFiles(root, from, to) {
     }
   }
   if (!to) {
-    const untracked = git(['ls-files', '--others', '--exclude-standard', '-z', '--', ...PATHSPECS], root).toString('utf8').split('\0').filter(Boolean);
+    const untracked = runGit(['ls-files', '--others', '--exclude-standard', '-z', '--', ...PATHSPECS], root).toString('utf8').split('\0').filter(Boolean);
     for (const name of untracked) files.push({ beforePath: null, afterPath: name });
   }
   return files;
 }
 
 /**
- * 指定された版のファイルの内容を返す
+ * 指定された版のファイルの内容を読み込む
  *
  * @param {string} root
  * @param {string} filePath リポジトリのルートからのパス
@@ -182,30 +182,30 @@ function changedFiles(root, from, to) {
  */
 function readVersion(root, filePath, rev) {
   try {
-    return decode(rev ? git(['show', `${rev}:${filePath}`], root) : fs.readFileSync(path.join(root, filePath)));
+    return decode(rev ? runGit(['show', `${rev}:${filePath}`], root) : fs.readFileSync(path.join(root, filePath)));
   } catch {
     return null;
   }
 }
 
 /**
- * git の 2 つの版を比べる組を返す
+ * git の 2 つの版を比べる組を一覧にする
  *
  * @param {string} from
  * @param {string|undefined} to
  * @param {string[]} paths 空なら変わったファイルをすべて比べる
  * @returns {{root: string, files: {beforePath: string|null, afterPath: string|null}[]}}
  */
-function revisionFiles(from, to, paths) {
-  const root = git(['rev-parse', '--show-toplevel'], process.cwd()).toString('utf8').trim();
+function listRevisionFiles(from, to, paths) {
+  const root = runGit(['rev-parse', '--show-toplevel'], process.cwd()).toString('utf8').trim();
   for (const rev of to ? [from, to] : [from]) {
     try {
-      git(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], root);
+      runGit(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], root);
     } catch {
       throw new Error(`版が見つからない: ${rev}`);
     }
   }
-  if (paths.length === 0) return { root, files: changedFiles(root, from, to) };
+  if (paths.length === 0) return { root, files: listChangedFiles(root, from, to) };
   const files = paths.map((p) => {
     const relative = path.relative(root, path.resolve(p)).split(path.sep).join('/');
     return { beforePath: relative, afterPath: relative };
@@ -214,7 +214,7 @@ function revisionFiles(from, to, paths) {
 }
 
 /**
- * git の 2 つの版のファイルを比べて結果を表示し、終了コードを返す
+ * 結果を表示しながら、git の 2 つの版のファイルを比較する
  *
  * @param {string} from
  * @param {string|undefined} to
@@ -222,7 +222,7 @@ function revisionFiles(from, to, paths) {
  * @returns {number} 終了コード
  */
 function compareRevisions(from, to, paths) {
-  const { root, files } = revisionFiles(from, to, paths);
+  const { root, files } = listRevisionFiles(from, to, paths);
   const toLabel = to || '作業ツリー';
   if (files.length === 0) {
     console.log(`比べるファイルがない（${from} と ${toLabel} の間で変わった JS・TS のファイルがない）`);
@@ -256,7 +256,7 @@ function compareRevisions(from, to, paths) {
 }
 
 /**
- * git を使わず 2 つのファイルを比べて結果を表示し、終了コードを返す
+ * 結果を表示しながら、git を使わずに 2 つのファイルを比較する
  *
  * @param {string} beforePath
  * @param {string} afterPath

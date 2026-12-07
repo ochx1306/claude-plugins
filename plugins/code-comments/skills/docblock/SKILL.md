@@ -51,10 +51,9 @@ docblock は、summary・詳細・タグの 3 層にし、層の間に空行を 
 export function createUser(name: string, email: string): User {
 ```
 
-- **summary**: 必須。1 文で、文末に「。」を付けない。述語は、関数名から次の順に決める。
-  - 末尾が `Of`・`From` などの末尾の語（`upstreamOf`）: 返す。
+- **summary**: 必須。1 文で、文末に「。」を付けない。述語は、関数名の先頭の語から次のように決める。
   - 先頭が動詞（`create`）: 語彙表の述語（作成する）。述語が複数ある動詞（`read` の読み込む・読み取る）は、補足を見て意味の合うほうを選ぶ。
-  - 先頭が名詞（`without`）: 返す。
+  - 先頭が名詞の表にある語: 返す。
   - 先頭が動詞の三人称単数（`creates`）: 判定する。「〜かを判定する」と書く。
   - 大文字で始まる名前、`constructor`、getter と setter: 決まりはない。
 - **詳細**: 任意。コードを読んでもわからない理由や前提だけを書く。
@@ -89,7 +88,7 @@ node "${CLAUDE_SKILL_DIR}/../../scripts/vocabulary.js" add noun <名詞>
 
 ## 語彙表の見直し
 
-語彙表の既定値は、プラグインの `vocabulary/verbs.json`（動詞と、述語と補足の組）と `vocabulary/nouns.json`（名詞と末尾の語）にある。見直すときは、リポジトリで実際に使っている関数名の先頭の語と述語の組を集計する。
+語彙表の既定値は、プラグインの `vocabulary/verbs.json`（動詞と、述語と補足の組）と `vocabulary/nouns.json`（名詞）にある。見直すときは、リポジトリで実際に使っている関数名の先頭の語と述語の組を集計する。
 
 ```sh
 node "${CLAUDE_SKILL_DIR}/../../scripts/vocabulary.js" stats <リポジトリのルート>

@@ -21,18 +21,18 @@ const ALLOWED = {
 };
 
 /**
- * ファイルの拡張子から言語を判定する
+ * ファイルの拡張子から言語を返す
  *
  * @param {string|undefined} filePath
  * @returns {'ts'|'js'} パスがなければ js
  */
-function languageOf(filePath) {
+function getLanguage(filePath) {
   const ext = (filePath || '').toLowerCase().split('.').pop();
   return TS_EXTENSIONS.includes(ext) ? 'ts' : 'js';
 }
 
 /**
- * JSON のファイルを読み込んだ値を返す
+ * JSON のファイルを読み込む
  *
  * @param {string} filePath
  * @returns {{value: object|null, error: string|null}} ファイルがなければ value は null
@@ -52,12 +52,12 @@ function readJson(filePath) {
 }
 
 /**
- * ファイルがあるリポジトリのルートを返す
+ * ファイルがあるリポジトリのルートを探す
  *
  * @param {string} filePath
  * @returns {string|null} リポジトリの外なら null
  */
-function repoRootOf(filePath) {
+function findRepoRoot(filePath) {
   try {
     return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(filePath), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {
@@ -66,7 +66,7 @@ function repoRootOf(filePath) {
 }
 
 /**
- * パスを比較できる形に変換する
+ * パスを比較できる形に正規化する
  *
  * @param {string} target
  * @returns {string}
@@ -77,15 +77,15 @@ function normalizePath(target) {
 }
 
 /**
- * 関数名の語の語彙表を返す
+ * 関数名の語の語彙表を読み込む
  *
- * プラグインの語彙表に、ユーザーが承認して追加した語を重ねる。名詞と末尾の語は値を返す関数の名前に使うため、述語を返すに決める。述語と補足の組が重なると、語を選ぶ手がかりにならないため、設定の問題として報告する。
+ * プラグインの語彙表に、ユーザーが承認して追加した語を重ねる。名詞は値を返す関数の名前に使うため、述語を返すに決める。述語と補足の組が重なると、語を選ぶ手がかりにならないため、設定の問題として報告する。
  *
- * @returns {{words: Map<string, {kind: 'verb'|'noun', senses: {predicate: string, note: string, source: string}[]}>, suffixes: string[], error: string|null}}
+ * @returns {{words: Map<string, {kind: 'verb'|'noun', senses: {predicate: string, note: string, source: string}[]}>, error: string|null}}
  */
 function loadVocabulary() {
   const verbs = require(path.join(PLUGIN_ROOT, 'vocabulary', 'verbs.json'));
-  const { nouns, suffixes } = require(path.join(PLUGIN_ROOT, 'vocabulary', 'nouns.json'));
+  const { nouns } = require(path.join(PLUGIN_ROOT, 'vocabulary', 'nouns.json'));
   const user = readJson(USER_VOCABULARY_PATH);
   const added = user.value || {};
   // オブジェクトのままだと、constructor や toString という名前で Object.prototype のプロパティを引いてしまう
@@ -98,7 +98,6 @@ function loadVocabulary() {
     }
     for (const noun of sourceNouns) words.set(noun, { kind: 'noun', senses: [{ predicate: NOUN_PREDICATE, note: '', source }] });
   }
-  const allSuffixes = [...suffixes, ...(added.suffixes || [])];
 
   const owners = new Map();
   for (const [word, entry] of words) {
@@ -106,28 +105,24 @@ function loadVocabulary() {
     for (const { predicate, note } of entry.senses) {
       const key = `${predicate}\0${note}`;
       if (owners.has(key)) {
-        return { words, suffixes: allSuffixes, error: `語彙表の ${owners.get(key)} と ${word} で、述語と補足の組（${predicate}、${note}）が重なる` };
+        return { words, error: `語彙表の ${owners.get(key)} と ${word} で、述語と補足の組（${predicate}、${note}）が重なる` };
       }
       owners.set(key, word);
     }
   }
-  return { words, suffixes: allSuffixes, error: user.error };
+  return { words, error: user.error };
 }
 
 /**
- * 関数名の、語彙表での扱いを返す
+ * 関数名の先頭の語を、語彙表での扱いで分類する
  *
- * 末尾の語（upstreamOf の Of など）があれば、先頭の語に関係なく値を返す名前とする。三人称単数の動詞（createsCommit の creates）は「〜するか」を問う名前なので、元の動詞が語彙表にあれば述語を判定するに決める。
+ * 三人称単数の動詞（createsCommit の creates）は「〜するか」を問う名前なので、元の動詞が語彙表にあれば述語を判定するに決める。
  *
- * @param {string} name 関数名
  * @param {string} word 関数名の先頭の語
- * @param {{words: Map<string, {kind: string, senses: {predicate: string}[]}>, suffixes: string[]}} vocabulary
- * @returns {{kind: 'verb'|'noun'|'suffix'|'third-person', predicates: string[]}|null} 語彙表になければ null
+ * @param {Map<string, {kind: string, senses: {predicate: string}[]}>} words
+ * @returns {{kind: 'verb'|'noun'|'third-person', predicates: string[]}|null} 語彙表になければ null
  */
-function lookupName(name, word, { words, suffixes }) {
-  if (suffixes.some((suffix) => name.length > suffix.length && name.endsWith(suffix) && /[a-z0-9]/.test(name[name.length - suffix.length - 1]))) {
-    return { kind: 'suffix', predicates: [NOUN_PREDICATE] };
-  }
+function classifyWord(word, words) {
   const entry = words.get(word);
   if (entry) return { kind: entry.kind, predicates: [...new Set(entry.senses.map((s) => s.predicate))] };
   if (!word.endsWith('s')) return null;
@@ -137,19 +132,19 @@ function lookupName(name, word, { words, suffixes }) {
 }
 
 /**
- * ファイルに適用する docblock の設定を返す
+ * ファイルに適用する docblock の設定を読み込む
  *
  * 言語の既定値に、ユーザーの設定の languages、repos の path に一致するルールのうち最も長いものの languages を順に重ねる。
  *
  * @param {string} [filePath] 省略すると JS の既定値を返す
- * @returns {{language: 'ts'|'js', jsx: boolean, types: string, params: string, returns: string, names: boolean, words: Map<string, object>, suffixes: string[], error: string|null}}
+ * @returns {{language: 'ts'|'js', jsx: boolean, types: string, params: string, returns: string, names: boolean, words: Map<string, object>, error: string|null}}
  */
 function loadSettings(filePath) {
-  const language = languageOf(filePath);
+  const language = getLanguage(filePath);
   const ext = (filePath || '.js').toLowerCase().split('.').pop();
   const defaults = require(path.join(PLUGIN_ROOT, 'languages', `${language}.json`));
-  const { words, suffixes, error: vocabularyError } = loadVocabulary();
-  const base = { language, jsx: JSX_EXTENSIONS.includes(ext), ...defaults, words, suffixes, error: vocabularyError };
+  const { words, error: vocabularyError } = loadVocabulary();
+  const base = { language, jsx: JSX_EXTENSIONS.includes(ext), ...defaults, words, error: vocabularyError };
 
   const config = readJson(CONFIG_PATH);
   if (config.error) return { ...base, error: config.error };
@@ -159,7 +154,7 @@ function loadSettings(filePath) {
   if (!Array.isArray(repos) || repos.some((r) => typeof r.path !== 'string')) {
     return { ...base, error: `${CONFIG_PATH} の repos は path を持つオブジェクトの配列にする` };
   }
-  const root = repoRootOf(filePath);
+  const root = findRepoRoot(filePath);
   const rule = root === null
     ? {}
     : repos
@@ -178,4 +173,4 @@ function loadSettings(filePath) {
   return merged;
 }
 
-module.exports = { CONFIG_PATH, USER_VOCABULARY_PATH, languageOf, loadSettings, loadVocabulary, lookupName };
+module.exports = { CONFIG_PATH, USER_VOCABULARY_PATH, getLanguage, loadSettings, loadVocabulary, classifyWord };

@@ -26,12 +26,12 @@ const SYMBOL_ONLY = new Set(['', '/*', '/**', '*/', '*']);
 const EXCLUDED_PATH = /\.min\./;
 
 /**
- * git を実行して標準出力を返す
+ * git を実行する
  *
  * @param {string[]} args
  * @returns {string}
  */
-function git(args) {
+function runGit(args) {
   return execFileSync('git', ['-c', 'core.quotepath=false', ...args], {
     encoding: 'utf8',
     maxBuffer: MAX_BUFFER,
@@ -40,7 +40,7 @@ function git(args) {
 }
 
 /**
- * 差分から、ファイルごとの追加された行と削除された行の行番号を返す
+ * 差分を、ファイルごとの追加された行と削除された行に解析する
  *
  * コードの行が diff のヘッダーに見えることがあるため、hunk の本文はヘッダーの行数の分だけ読み飛ばす。
  *
@@ -74,7 +74,7 @@ function parseDiff(diff) {
 }
 
 /**
- * 行のコメントの部分を一覧に追加する
+ * 行のコメントの部分を一覧に格納する
  *
  * 行全体がコメントなら、字下げを保つために行頭から含める。同じ行に複数のコメントがあれば 1 つにつなぐ。
  *
@@ -83,7 +83,6 @@ function parseDiff(diff) {
  * @param {string} raw 行の全体
  * @param {number} from コメントの開始位置
  * @param {number} to コメントの終了位置
- * @returns {void}
  */
 function putComment(comments, line, raw, from, to) {
   const start = raw.slice(0, from).trim() === '' ? 0 : from;
@@ -92,12 +91,12 @@ function putComment(comments, line, raw, from, to) {
 }
 
 /**
- * JS・TS のコメントの行を返す
+ * JS・TS のコメントの行を抜き出す
  *
  * @param {string} source
  * @returns {Map<number, string>} 行番号からコメントの部分への対応
  */
-function scriptComments(source) {
+function extractScriptComments(source) {
   const lines = source.split(/\r?\n/);
   const { lineComments, blocks } = scanComments(source);
   const comments = new Map();
@@ -114,7 +113,7 @@ function scriptComments(source) {
 }
 
 /**
- * HTML・SQL・CSS のコメントの行を返す
+ * HTML・SQL・CSS のコメントの行を抜き出す
  *
  * 文字列の中の記号をコメントと誤認しないよう読み飛ばす。文字列は行をまたがないものとして扱う。
  *
@@ -122,7 +121,7 @@ function scriptComments(source) {
  * @param {{blocks: string[][], line?: string, commentOn?: boolean}} syntax
  * @returns {Map<number, string>} 行番号からコメントの部分への対応
  */
-function markupComments(source, syntax) {
+function extractMarkupComments(source, syntax) {
   const comments = new Map();
   let closing = null;
   let inCommentOn = false;
@@ -182,16 +181,16 @@ function markupComments(source, syntax) {
 }
 
 /**
- * ファイルのコメントの行を返す
+ * ファイルのコメントの行を抜き出す
  *
  * @param {string} filePath 拡張子で構文を判定する。末尾の .sample は除いて判定する
  * @param {string} source
  * @returns {Map<number, string>} 行番号からコメントの部分への対応
  */
-function commentLines(filePath, source) {
+function extractComments(filePath, source) {
   const name = filePath.replace(/\.sample$/, '');
-  if (isSource(name)) return scriptComments(source);
-  return markupComments(source, SYNTAX[extensionOf(name)] || DEFAULT_SYNTAX);
+  if (isSource(name)) return extractScriptComments(source);
+  return extractMarkupComments(source, SYNTAX[getExtension(name)] || DEFAULT_SYNTAX);
 }
 
 /**
@@ -200,12 +199,12 @@ function commentLines(filePath, source) {
  * @param {string} filePath
  * @returns {string} 小文字の拡張子。ない場合は空文字列
  */
-function extensionOf(filePath) {
+function getExtension(filePath) {
   return path.extname(filePath).slice(1).toLowerCase();
 }
 
 /**
- * 追加された行のコメントを、隣り合う行ごとのまとまりにして返す
+ * 追加された行のコメントを、隣り合う行ごとのまとまりにまとめる
  *
  * @param {Map<number, string>} comments 変更後のコメントの行
  * @param {Set<number>} added 追加された行番号
@@ -231,7 +230,7 @@ function groupComments(comments, added, removedTexts) {
 }
 
 /**
- * まとまりの行の共通の字下げを削除した文字列を返す
+ * まとまりの行の共通の字下げを取り除く
  *
  * @param {string[]} lines
  * @returns {string}
@@ -243,14 +242,14 @@ function dedent(lines) {
 }
 
 /**
- * 一覧を Markdown に変換する
+ * 一覧を Markdown に整形する
  *
  * @param {{path: string, groups: {start: number, end: number, lines: string[]}[]}[]} files
  * @param {string} fromLabel
  * @param {string} toLabel
  * @returns {string}
  */
-function render(files, fromLabel, toLabel) {
+function formatMarkdown(files, fromLabel, toLabel) {
   const total = files.reduce((sum, f) => sum + f.groups.length, 0);
   const out = [
     '## 対象',
@@ -263,7 +262,7 @@ function render(files, fromLabel, toLabel) {
   ];
   for (const file of files) {
     const name = file.path.replace(/\.sample$/, '');
-    const ext = extensionOf(name);
+    const ext = getExtension(name);
     const fenceLang = isSource(name) || SYNTAX[ext] ? ext : 'text';
     out.push(`## \`${file.path}\``, '');
     for (const g of file.groups) {
@@ -278,14 +277,14 @@ function render(files, fromLabel, toLabel) {
 }
 
 /**
- * 対象の版のファイルの内容を返す
+ * 対象の版のファイルの内容を読み込む
  *
  * @param {string} filePath リポジトリのルートからのパス
  * @param {string|undefined} rev 省略すると作業ツリーのファイルを読む
  * @returns {string}
  */
 function readVersion(filePath, rev) {
-  return rev ? git(['show', `${rev}:${filePath}`]) : fs.readFileSync(filePath, 'utf8');
+  return rev ? runGit(['show', `${rev}:${filePath}`]) : fs.readFileSync(filePath, 'utf8');
 }
 
 /**
@@ -293,16 +292,16 @@ function readVersion(filePath, rev) {
  *
  * @returns {string}
  */
-function defaultBase() {
+function getDefaultBase() {
   try {
-    return git(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).trim();
+    return runGit(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).trim();
   } catch {
     return 'main';
   }
 }
 
 /**
- * 差分の対象のファイルからコメントの一覧を返す
+ * 差分の対象のファイルからコメントを集める
  *
  * @param {string} fromRev
  * @param {string|undefined} toRev 省略すると作業ツリーと比べ、未追跡のファイルも含める
@@ -310,11 +309,11 @@ function defaultBase() {
  */
 function collect(fromRev, toRev) {
   const revs = toRev ? [fromRev, toRev] : [fromRev];
-  const diff = git(['diff', '-U0', '-M', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', ...revs, '--', ...PATHSPECS]);
+  const diff = runGit(['diff', '-U0', '-M', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', ...revs, '--', ...PATHSPECS]);
   const entries = parseDiff(diff).filter((f) => f.newPath);
 
   if (!toRev) {
-    const untracked = git(['ls-files', '--others', '--exclude-standard', '-z', '--', ...PATHSPECS]).split('\0').filter(Boolean);
+    const untracked = runGit(['ls-files', '--others', '--exclude-standard', '-z', '--', ...PATHSPECS]).split('\0').filter(Boolean);
     for (const newPath of untracked) {
       const count = fs.readFileSync(newPath, 'utf8').split('\n').length;
       entries.push({ oldPath: null, newPath, added: new Set(Array.from({ length: count }, (_, i) => i + 1)), removed: new Set() });
@@ -326,12 +325,12 @@ function collect(fromRev, toRev) {
     if (EXCLUDED_PATH.test(entry.newPath)) continue;
     const removedTexts = new Set();
     if (entry.oldPath && entry.removed.size > 0) {
-      const oldComments = commentLines(entry.oldPath, readVersion(entry.oldPath, fromRev));
+      const oldComments = extractComments(entry.oldPath, readVersion(entry.oldPath, fromRev));
       for (const line of entry.removed) {
         if (oldComments.has(line)) removedTexts.add(oldComments.get(line).trim());
       }
     }
-    const comments = commentLines(entry.newPath, readVersion(entry.newPath, toRev));
+    const comments = extractComments(entry.newPath, readVersion(entry.newPath, toRev));
     const groups = groupComments(comments, entry.added, removedTexts);
     if (groups.length > 0) files.push({ path: entry.newPath, groups });
   }
@@ -349,12 +348,12 @@ try {
   });
   // 出力先の相対パスは、呼び出したディレクトリを基準にする
   const output = values.output && path.resolve(values.output);
-  process.chdir(git(['rev-parse', '--show-toplevel']).trim());
+  process.chdir(runGit(['rev-parse', '--show-toplevel']).trim());
 
-  const fromRev = values.from || git(['merge-base', 'HEAD', values.base || defaultBase()]).trim();
+  const fromRev = values.from || runGit(['merge-base', 'HEAD', values.base || getDefaultBase()]).trim();
   const files = collect(fromRev, values.to);
-  const fromLabel = `\`${values.from || git(['rev-parse', '--short', fromRev]).trim()}\``;
-  const text = render(files, fromLabel, values.to ? ` \`${values.to}\` ` : '作業ツリー');
+  const fromLabel = `\`${values.from || runGit(['rev-parse', '--short', fromRev]).trim()}\``;
+  const text = formatMarkdown(files, fromLabel, values.to ? ` \`${values.to}\` ` : '作業ツリー');
 
   if (output) fs.writeFileSync(output, text);
   else process.stdout.write(text);

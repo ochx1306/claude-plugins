@@ -2,12 +2,12 @@
 const MAX_DIFF_CELLS = 25_000_000;
 
 /**
- * 文字の位置から行番号を返す関数を生成する
+ * 文字の位置から行番号を返す関数を作成する
  *
  * @param {string} source
  * @returns {(index: number) => number} 行番号は 1 始まり
  */
-function lineLocator(source) {
+function createLineLocator(source) {
   const starts = [0];
   for (let i = source.indexOf('\n'); i !== -1; i = source.indexOf('\n', i + 1)) starts.push(i + 1);
   return (index) => {
@@ -23,7 +23,7 @@ function lineLocator(source) {
 }
 
 /**
- * 2 つのトークン列の差分区間を返す
+ * 2 つのトークン列の差分区間を探す
  *
  * 差分の範囲が広いと計算量が大きくなるため、先頭と末尾の一致を除いた範囲が上限を超えたら、1 つの区間として返す。
  *
@@ -31,7 +31,7 @@ function lineLocator(source) {
  * @param {string[]} b 変更後
  * @returns {[number, number, number, number][]} [変更前の始まり, 変更前の終わり, 変更後の始まり, 変更後の終わり]。終わりは含まない
  */
-function diffHunks(a, b) {
+function findDiffHunks(a, b) {
   let head = 0;
   while (head < a.length && head < b.length && a[head] === b[head]) head++;
   let endA = a.length;
@@ -83,4 +83,4 @@ function diffHunks(a, b) {
   return hunks;
 }
 
-module.exports = { lineLocator, diffHunks };
+module.exports = { createLineLocator, findDiffHunks };

@@ -1,6 +1,6 @@
 // JS と TS のソースを、コメントと空白を除いたトークン列に変換する。
 // 解析できない構文は例外にする。誤って一致と判定するより、失敗として報告するほうが安全なため。
-const { lineLocator } = require('./tokens');
+const { createLineLocator } = require('./tokens');
 
 // 改行の有無でセミコロンの自動挿入や構文の解釈が変わるキーワード
 const RESTRICTED = new Set([
@@ -25,7 +25,7 @@ const JSX_ATTRIBUTE_TEXT = /[^\s{}<>/="']+/y;
 const WHITESPACE = /[\s﻿]/;
 
 /**
- * ソースをトークン列に変換する
+ * ソースをトークンに分割する
  *
  * @param {string} source LF にそろえたソース
  * @param {boolean} allowJsx JSX として解析してよいファイルなら true
@@ -33,7 +33,7 @@ const WHITESPACE = /[\s﻿]/;
  * @throws {Error} 解析できないとき
  */
 function tokenizeJs(source, allowJsx) {
-  const lineAt = lineLocator(source);
+  const lineAt = createLineLocator(source);
   const tokens = [];
   const lines = [];
   // 開いている { と ( の種類。閉じたときに、どの状態へ戻るかを決める

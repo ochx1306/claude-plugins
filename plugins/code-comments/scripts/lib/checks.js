@@ -1,7 +1,7 @@
 const path = require('path');
 const { scanComments } = require('./scan');
-const { loadSettings, lookupName } = require('./settings');
-const { tokenize, returnsValue } = require('./returns');
+const { loadSettings, classifyWord } = require('./settings');
+const { tokenize, hasReturnValue } = require('./returns');
 
 const vocabulary = require(path.join(__dirname, '..', '..', 'vocabulary.json'));
 const banned = vocabulary.banned.map((b) => ({ ...b, re: new RegExp(b.pattern) }));
@@ -40,7 +40,7 @@ const STANDALONE_TAG = /^@(?:typedef|callback|import|file|fileoverview|overview|
 const INHERIT_DOC = /@inheritdoc\b/i;
 
 /**
- * 関数宣言の行番号と名前を返す
+ * 関数宣言を探す
  *
  * @param {string[]} lines
  * @param {Set<number>} stringLines 行頭が複数行の文字列の途中にある行。テストの中で文字列として書いたコードを宣言とみなさないため除く
@@ -64,7 +64,7 @@ function findFunctions(lines, stringLines) {
 }
 
 /**
- * 関数宣言のすぐ上の行の行番号を返す
+ * 関数宣言のすぐ上の行を探す
  *
  * デコレーターは docblock と宣言の間に入るため読み飛ばす。
  *
@@ -72,20 +72,20 @@ function findFunctions(lines, stringLines) {
  * @param {number} line 関数宣言の行番号
  * @returns {number} 該当する行がないときは 0
  */
-function lineAbove(lines, line) {
+function findLineAbove(lines, line) {
   let i = line - 2;
   while (i >= 0 && /^\s*@\w/.test(lines[i])) i--;
   return i + 1;
 }
 
 /**
- * 関数の引数の名前を返す
+ * 関数の引数の名前を一覧にする
  *
  * @param {string[]} lines
  * @param {number} line 関数宣言の行番号
  * @returns {string[]|null} 引数の括弧が見つからないときと、分割代入のように名前のない引数があるときは null
  */
-function functionParams(lines, line) {
+function listFunctionParams(lines, line) {
   // 引数が複数行にわたるときのため、宣言行から 20 行までを対象にする
   const text = lines.slice(line - 1, line + 19).join('\n');
   const open = text.indexOf('(');
@@ -126,17 +126,17 @@ function functionParams(lines, line) {
 }
 
 /**
- * docblock の @param の名前を返す
+ * docblock の @param の名前を一覧にする
  *
  * @param {{lines: {text: string}[]}} block
  * @returns {string[]} options.name のような入れ子の @param は、先頭の名前にまとめる
  */
-function docParams(block) {
+function listDocParams(block) {
   const names = [];
   for (const { text } of block.lines) {
     if (!/^@param\b/.test(text)) continue;
     let rest = text.slice('@param'.length).trim();
-    if (rest.startsWith('{')) rest = rest.slice(closingBrace(rest) + 1).trim();
+    if (rest.startsWith('{')) rest = rest.slice(findClosingBrace(rest) + 1).trim();
     const m = rest.match(/^\[?(?:\.\.\.)?([A-Za-z_$][\w$]*)/);
     if (m && !names.includes(m[1])) names.push(m[1]);
   }
@@ -144,12 +144,12 @@ function docParams(block) {
 }
 
 /**
- * 先頭の { に対応する } の位置を返す
+ * 先頭の { に対応する } を探す
  *
  * @param {string} text { で始まる文字列
  * @returns {number} 見つからないときは文字列の末尾の位置
  */
-function closingBrace(text) {
+function findClosingBrace(text) {
   let depth = 0;
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '{') depth++;
@@ -170,7 +170,7 @@ function isFileHeader(lines, start) {
 }
 
 /**
- * 関数の docblock の有無と、docblock と関数の対応の問題を返す
+ * 関数の docblock の有無と、docblock と関数の対応を検査する
  *
  * @param {string[]} lines
  * @param {Set<number>} stringLines 行頭が複数行の文字列の途中にある行
@@ -184,15 +184,15 @@ function isFileHeader(lines, start) {
 function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged, settings, getTokens) {
   const findings = [];
   for (const fn of findFunctions(lines, stringLines)) {
-    const above = lineAbove(lines, fn.line);
+    const above = findLineAbove(lines, fn.line);
     const doc = docByEnd.get(above);
     // 関数の間に別の関数を入れると、もとの関数の宣言行は変わらず、すぐ上の行だけが追加された行になる
     const touched = isChanged(fn.line) || isChanged(above) || (doc && doc.lines.some((l) => isChanged(l.line)));
     if (!touched) continue;
 
-    const word = namePrefix(fn.name);
+    const word = extractFirstWord(fn.name);
     const named = fn.accessor === null && fn.name !== 'constructor' && word !== '';
-    const entry = named ? lookupName(fn.name, word, settings) : null;
+    const entry = named ? classifyWord(word, settings.words) : null;
     if (settings.names && named && entry === null) {
       findings.push({
         line: fn.line,
@@ -209,8 +209,8 @@ function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged, settin
       continue;
     }
 
-    const documented = docParams(doc);
-    const actual = functionParams(lines, fn.line);
+    const documented = listDocParams(doc);
+    const actual = listFunctionParams(lines, fn.line);
     if (actual !== null && !doc.lines.some((l) => INHERIT_DOC.test(l.text))) {
       if (documented.some((name) => !actual.includes(name))) {
         findings.push({
@@ -226,7 +226,7 @@ function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged, settin
     findings.push(...checkTagTypes(fn, doc, settings));
     if (settings.returns === 'value' && fn.accessor !== 'set' && fn.name !== 'constructor') {
       const tokens = getTokens();
-      const returns = tokens === null ? null : returnsValue(tokens, fn.line);
+      const returns = tokens === null ? null : hasReturnValue(tokens, fn.line);
       const documentedReturns = doc.lines.some((l) => /^@returns?\b/.test(l.text));
       if (returns === true && !documentedReturns) {
         findings.push({ line: fn.line, rule: 'returns-missing', message: `${fn.name} は値を返すが、@returns がない` });
@@ -235,9 +235,9 @@ function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged, settin
       }
     }
 
-    const summary = innerLines(doc.lines).find((l) => l.text !== '');
+    const summary = trimBlockLines(doc.lines).find((l) => l.text !== '');
     if (!summary || summary.text.startsWith('@')) continue;
-    const used = summary.text.replace(/。$/, '').match(predicateRegExp(settings.words));
+    const used = summary.text.replace(/。$/, '').match(buildPredicateRegExp(settings.words));
     // 語彙表の述語は関数名の語と組で決まるため、関数名を検査する言語でだけ述語を決める
     const expected = entry && settings.names ? entry.predicates : undefined;
     if (used && expected && !expected.includes(used[1])) {
@@ -261,7 +261,7 @@ function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged, settin
 }
 
 /**
- * タグの型の書き方の問題を返す
+ * タグの型の書き方を検査する
  *
  * @param {{line: number, name: string}} fn
  * @param {{lines: {text: string}[]}} doc
@@ -281,30 +281,30 @@ function checkTagTypes(fn, doc, settings) {
 }
 
 /**
- * 語彙表の述語の一覧を返す
+ * 語彙表の述語を一覧にする
  *
- * 三人称単数の動詞と末尾の語の名前に使う、判定すると返すも含める。
+ * 三人称単数の動詞の名前に使う判定すると、名詞の名前に使う返すも含める。
  *
  * @param {Map<string, {senses: {predicate: string}[]}>} words
  * @returns {string[]} 重複のない述語
  */
-function predicateList(words) {
+function listPredicates(words) {
   return [...new Set([...[...words.values()].flatMap((w) => w.senses.map((sense) => sense.predicate)), '判定する', '返す'])];
 }
 
 /**
- * 述語の語彙表の述語で終わる文に合う正規表現を返す
+ * 語彙表の述語で終わる文に合う正規表現を組み立てる
  *
  * @param {Map<string, {senses: {predicate: string}[]}>} words
  * @returns {RegExp} 1 つ目のグループが述語
  */
-function predicateRegExp(words) {
-  const predicates = predicateList(words).sort((a, b) => b.length - a.length);
+function buildPredicateRegExp(words) {
+  const predicates = listPredicates(words).sort((a, b) => b.length - a.length);
   return new RegExp(`(${predicates.join('|')})$`);
 }
 
 /**
- * 引数に対する @param の不足と順序の問題を返す
+ * 引数に対する @param の不足と順序を検査する
  *
  * @param {{line: number, name: string}} fn
  * @param {string[]} documented すべて引数にある @param の名前
@@ -324,25 +324,25 @@ function checkParamList(fn, documented, actual) {
 }
 
 /**
- * 関数名の接頭辞を返す
+ * 関数名の先頭の語を抜き出す
  *
  * @param {string} name camelCase か snake_case の関数名
  * @returns {string} 小文字で始まらない名前は空文字列
  */
-function namePrefix(name) {
+function extractFirstWord(name) {
   const m = name.match(/^_*([a-z]+)(?=[A-Z0-9_]|$)/);
   return m ? m[1] : '';
 }
 
 /**
- * コメントだけの行の行番号を返す
+ * コメントだけの行を探す
  *
  * @param {string[]} lines
  * @param {{line: number, column: number}[]} lineComments
  * @param {{start: number, end: number, column: number, endColumn: number, isDoc: boolean}[]} blocks
  * @returns {Set<number>} docblock の行は含まない
  */
-function commentOnlyLines(lines, lineComments, blocks) {
+function findCommentOnlyLines(lines, lineComments, blocks) {
   const result = new Set();
   for (const c of lineComments) {
     if (lines[c.line - 1].slice(0, c.column).trim() === '') result.add(c.line);
@@ -356,7 +356,7 @@ function commentOnlyLines(lines, lineComments, blocks) {
 }
 
 /**
- * 孤立した docblock と、直後に空行がある docblock の問題を返す
+ * 孤立した docblock と、直後に空行がある docblock を検査する
  *
  * @param {string[]} lines
  * @param {{start: number, end: number, lines: {text: string}[]}[]} docs
@@ -404,12 +404,12 @@ function checkPlacement(lines, docs, commentOnly, isChanged) {
 }
 
 /**
- * docblock の行から、開始行と終了行の空の部分を除いた行を返す
+ * docblock の行から、開始行と終了行の空の部分を取り除く
  *
  * @param {{line: number, text: string}[]} blockLines
  * @returns {{line: number, text: string}[]}
  */
-function innerLines(blockLines) {
+function trimBlockLines(blockLines) {
   const lines = [...blockLines];
   if (lines.length > 1 && lines[0].text === '') lines.shift();
   if (lines.length > 1 && lines[lines.length - 1].text === '') lines.pop();
@@ -417,9 +417,9 @@ function innerLines(blockLines) {
 }
 
 /**
- * docblock のかたまりの間の空行の問題を返す
+ * docblock のかたまりの間の空行を検査する
  *
- * @param {{line: number, text: string}[]} lines innerLines の戻り値
+ * @param {{line: number, text: string}[]} lines trimBlockLines の戻り値
  * @returns {{line: number, rule: string, message: string}[]}
  */
 function checkDocblockLayout(lines) {
@@ -458,14 +458,14 @@ function checkDocblockLayout(lines) {
 }
 
 /**
- * 括弧とその中身を除いた文字列を返す
+ * 括弧とその中身を取り除く
  *
  * 「文末の「。」」のように、括弧の中で句点に言及した summary を 2 文とみなさないために使う。
  *
  * @param {string} text
  * @returns {string}
  */
-function withoutBrackets(text) {
+function stripBrackets(text) {
   let current = text;
   for (let previous = null; previous !== current; ) {
     previous = current;
@@ -475,7 +475,7 @@ function withoutBrackets(text) {
 }
 
 /**
- * summary の書式と述語の問題を返す
+ * summary の書式と述語を検査する
  *
  * @param {{line: number, text: string}} summary
  * @param {boolean} isFunction 関数の docblock なら true。語彙表は関数の述語のため、ほかの docblock では述語を検査しない
@@ -488,18 +488,18 @@ function checkSummary(summary, isFunction, words) {
   const add = (rule, message) => findings.push({ line: summary.line, rule, message });
 
   if (text.endsWith('。')) add('summary-period', 'summary の文末に「。」をつけない');
-  if (withoutBrackets(text).slice(0, -1).includes('。')) add('summary-sentences', 'summary は 1 文で書く。補足は行を分け、空行の後に詳細として書く');
+  if (stripBrackets(text).slice(0, -1).includes('。')) add('summary-sentences', 'summary は 1 文で書く。補足は行を分け、空行の後に詳細として書く');
   const body = text.replace(/。$/, '');
   if (/(です|ます|でした|ません)$/.test(body)) {
     add('summary-style', '常体で書く');
-  } else if (isFunction && ![...banned, ...replacements].some((b) => b.re.test(body)) && !predicateRegExp(words).test(body)) {
-    add('summary-predicate', `述語が語彙表にない（文末: 「${body.slice(-8)}」）。語彙表: ${predicateList(words).join(' / ')}`);
+  } else if (isFunction && ![...banned, ...replacements].some((b) => b.re.test(body)) && !buildPredicateRegExp(words).test(body)) {
+    add('summary-predicate', `述語が語彙表にない（文末: 「${body.slice(-8)}」）。語彙表: ${listPredicates(words).join(' / ')}`);
   }
   return findings;
 }
 
 /**
- * コメント本文の語彙・経緯語・括弧の参照・TODO・コメントアウトされたコード・区切り線・タグのそろえの問題を返す
+ * コメント本文の語彙・経緯語・括弧の参照・TODO・コメントアウトされたコード・区切り線・タグのそろえを検査する
  *
  * @param {{line: number, text: string}} comment
  * @param {boolean} isDoc docblock の行なら true。docblock はコード例を含むため、コードと区切り線の検査をしない
@@ -540,7 +540,7 @@ function checkCommentText(comment, isDoc) {
 }
 
 /**
- * 追加された行のコメントの問題を返す
+ * 追加された行のコメントを検査する
  *
  * @param {string} source
  * @param {Set<number>|null} added 追加された行番号。null ならすべての行を対象にする
@@ -562,9 +562,9 @@ function checkSource(source, added, nearDeletion = new Set(), settings = loadSet
   };
 
   const docs = blocks.filter((b) => b.isDoc);
-  const functionDocEnds = new Set(findFunctions(lines, stringLines).map((fn) => lineAbove(lines, fn.line)));
+  const functionDocEnds = new Set(findFunctions(lines, stringLines).map((fn) => findLineAbove(lines, fn.line)));
   findings.push(...checkFunctions(lines, stringLines, new Map(docs.map((b) => [b.end, b])), isAdded, isChanged, settings, getTokens));
-  findings.push(...checkPlacement(lines, docs, commentOnlyLines(lines, lineComments, blocks), isChanged));
+  findings.push(...checkPlacement(lines, docs, findCommentOnlyLines(lines, lineComments, blocks), isChanged));
 
   for (const c of lineComments) {
     if (isAdded(c.line)) findings.push(...checkCommentText(c, false));
@@ -576,7 +576,7 @@ function checkSource(source, added, nearDeletion = new Set(), settings = loadSet
       if (isAdded(l.line) && l.text !== '') findings.push(...checkCommentText(l, b.isDoc));
     }
     if (!b.isDoc) continue;
-    const inner = innerLines(b.lines);
+    const inner = trimBlockLines(b.lines);
     if (b.start === b.end && INLINE_ANNOTATION.test(inner[0].text)) continue;
     const summary = inner.find((l) => l.text !== '');
     if (!summary || summary.text.startsWith('@')) {
@@ -589,4 +589,4 @@ function checkSource(source, added, nearDeletion = new Set(), settings = loadSet
   return findings.sort((a, b) => a.line - b.line);
 }
 
-module.exports = { checkSource, findFunctions, lineAbove, namePrefix, innerLines };
+module.exports = { checkSource, findFunctions, findLineAbove, extractFirstWord, trimBlockLines };

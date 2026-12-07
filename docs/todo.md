@@ -4,10 +4,6 @@
 
 ## code-comments
 
-### JS の docblock の決まり
-
-今の JS は、関数名と述語、`@returns`、タグの型を検査していない。TS を試してから決める。決めるときは、このリポジトリの JS の docblock（summary が「〜を返す」のものが多い）を書き直すことになる。
-
 ### Bash・PowerShell での書き換えの検査
 
 編集のたびの検査は Edit・MultiEdit・Write でだけ動き、node のスクリプトや sed で書き換えた行を検査しない。

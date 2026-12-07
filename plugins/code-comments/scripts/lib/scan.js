@@ -12,7 +12,7 @@ function isSource(filePath) {
 }
 
 /**
- * ソースコード中のコメントを返す
+ * ソースコード中のコメントを走査する
  *
  * 文字列リテラルと正規表現リテラルの中の // をコメントと誤認しないよう、それらを読み飛ばす。
  * 行をまたぐ式の途中から始まる正規表現リテラルは考慮しないため、まれに誤検出する。
@@ -77,8 +77,8 @@ function scanComments(source) {
         lineComments.push({ line, column: j, text: raw.slice(j + 2).trim() });
         break;
       }
-      if (c === '/' && startsRegex(raw.slice(0, j))) {
-        const end = regexEnd(raw, j);
+      if (c === '/' && isRegexStart(raw.slice(0, j))) {
+        const end = findRegexEnd(raw, j);
         if (end !== -1) {
           j = end + 1;
           continue;
@@ -102,7 +102,7 @@ function scanComments(source) {
  * @param {string} before 同じ行の / より前の部分
  * @returns {boolean}
  */
-function startsRegex(before) {
+function isRegexStart(before) {
   const trimmed = before.trimEnd();
   if (trimmed === '') return true;
   if ('(,=:[!&|?{};+-*%<>~^'.includes(trimmed[trimmed.length - 1])) return true;
@@ -110,13 +110,13 @@ function startsRegex(before) {
 }
 
 /**
- * 正規表現リテラルの終わりの / の位置を返す
+ * 正規表現リテラルの終わりの / を探す
  *
  * @param {string} raw
  * @param {number} start 始まりの / の位置
  * @returns {number} 同じ行で閉じていないときは -1
  */
-function regexEnd(raw, start) {
+function findRegexEnd(raw, start) {
   let inClass = false;
   for (let k = start + 1; k < raw.length; k++) {
     const ch = raw[k];
@@ -134,7 +134,7 @@ function regexEnd(raw, start) {
 }
 
 /**
- * docblock の行から先頭の * と前後の空白を除いた文字列を返す
+ * docblock の行から、先頭の * と前後の空白を取り除く
  *
  * @param {string} text
  * @returns {string}

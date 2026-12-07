@@ -12,12 +12,12 @@ const { parseArgs } = require('util');
 const { SOURCE_PATHSPECS, isSource } = require('./lib/scan');
 const { checkSource } = require('./lib/checks');
 const { loadSettings } = require('./lib/settings');
-const { changedLinesFromGit } = require('./lib/added-lines');
+const { getChangedLinesFromGit } = require('./lib/added-lines');
 
 const MAX_BUFFER = 1024 * 1024 * 1024;
 
 /**
- * 検出結果を 1 件 1 行の文字列に変換する
+ * 検出結果を 1 件 1 行の文字列に整形する
  *
  * @param {string} filePath
  * @param {{line: number, rule: string, message: string}[]} findings
@@ -28,33 +28,33 @@ function formatFindings(filePath, findings) {
 }
 
 /**
- * git を実行して NUL 区切りの出力を配列に変換する
+ * git を実行し、NUL 区切りで出力されたパスを一覧にする
  *
  * @param {string[]} args
  * @param {string} cwd
  * @returns {string[]}
  */
-function gitList(args, cwd) {
+function listGitPaths(args, cwd) {
   const output = execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] });
   return output.split('\0').filter(Boolean);
 }
 
 /**
- * 版から変わったファイルの絶対パスを返す
+ * 版から変わったファイルの絶対パスを一覧にする
  *
  * @param {string} from
  * @param {{staged: boolean, includeUntracked: boolean}} options staged のときは、未追跡のファイルを対象にしない
  * @returns {string[]}
  */
-function changedFiles(from, { staged, includeUntracked }) {
+function listChangedFiles(from, { staged, includeUntracked }) {
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const changed = gitList(['diff', '--no-ext-diff', '--name-only', '--diff-filter=d', '-z', ...(staged ? ['--cached'] : []), from, '--', ...SOURCE_PATHSPECS], root);
-  const untracked = includeUntracked && !staged ? gitList(['ls-files', '--others', '--exclude-standard', '-z', '--', ...SOURCE_PATHSPECS], root) : [];
+  const changed = listGitPaths(['diff', '--no-ext-diff', '--name-only', '--diff-filter=d', '-z', ...(staged ? ['--cached'] : []), from, '--', ...SOURCE_PATHSPECS], root);
+  const untracked = includeUntracked && !staged ? listGitPaths(['ls-files', '--others', '--exclude-standard', '-z', '--', ...SOURCE_PATHSPECS], root) : [];
   return [...changed, ...untracked].map((name) => path.join(root, name));
 }
 
 /**
- * 指定されたパスを検査するファイルの絶対パスに変換する
+ * 指定されたパスを、検査するファイルの絶対パスに展開する
  *
  * ディレクトリは git の管理下のファイルに展開する。未追跡のファイルは includeUntracked のときだけ加える。
  *
@@ -70,7 +70,7 @@ function expandPaths(paths, { staged, includeUntracked }) {
     if (!fs.existsSync(resolved)) throw new Error(`見つからない: ${p}`);
     if (fs.statSync(resolved).isDirectory()) {
       const others = includeUntracked && !staged ? ['--others', '--exclude-standard'] : [];
-      const names = gitList(['ls-files', '--cached', ...others, '-z', '--', ...SOURCE_PATHSPECS], resolved);
+      const names = listGitPaths(['ls-files', '--cached', ...others, '-z', '--', ...SOURCE_PATHSPECS], resolved);
       // ステージした内容は git から読むため、作業ツリーで消したファイルも検査できる
       files.push(...names.map((name) => path.join(resolved, name)).filter((f) => staged || fs.existsSync(f)));
     } else if (isSource(resolved)) {
@@ -81,7 +81,7 @@ function expandPaths(paths, { staged, includeUntracked }) {
 }
 
 /**
- * ステージした内容にあるファイルの中身を返す
+ * ステージした内容にあるファイルの中身を読み込む
  *
  * @param {string} file 絶対パス
  * @returns {string}
@@ -115,14 +115,14 @@ if (require.main === module) {
       }
     }
     const options = { staged: values.staged, includeUntracked: values['include-untracked'] };
-    const files = positionals.length === 0 ? changedFiles(values.from, options) : expandPaths(positionals, options);
+    const files = positionals.length === 0 ? listChangedFiles(values.from, options) : expandPaths(positionals, options);
     let count = 0;
     let failed = 0;
     for (const file of files) {
       const label = path.relative(process.cwd(), file).split(path.sep).join('/');
       // 1 つのファイルの失敗で全体を止めず、どのファイルで失敗したかを示して残りを検査する
       try {
-        const changed = values.all ? null : changedLinesFromGit(file, values.from, options);
+        const changed = values.all ? null : getChangedLinesFromGit(file, values.from, options);
         const source = values.staged ? readStaged(file) : fs.readFileSync(file, 'utf8');
         const findings = checkSource(source, changed && changed.added, changed ? changed.nearDeletion : undefined, loadSettings(file));
         formatFindings(label, findings).forEach((l) => console.log(l));

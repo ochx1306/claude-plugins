@@ -9,7 +9,7 @@ const TYPE_CONTINUATIONS = new Set([':', '|', '&', '<', ',', '(', '[', '?', '=>'
 const OPENERS = { '(': ')', '[': ']', '{': '}' };
 
 /**
- * ソースのトークン列を返す
+ * ソースをトークンに分割する
  *
  * @param {string} source
  * @param {boolean} allowJsx
@@ -24,13 +24,13 @@ function tokenize(source, allowJsx) {
 }
 
 /**
- * 開き括弧に対応する閉じ括弧の位置を返す
+ * 開き括弧に対応する閉じ括弧を探す
  *
  * @param {string[]} tokens
  * @param {number} start 開き括弧の位置
  * @returns {number} 見つからなければ -1
  */
-function closingIndex(tokens, start) {
+function findClosingIndex(tokens, start) {
   const open = tokens[start];
   const close = OPENERS[open];
   let depth = 0;
@@ -42,13 +42,13 @@ function closingIndex(tokens, start) {
 }
 
 /**
- * 閉じ括弧に対応する開き括弧の位置を返す
+ * 閉じ括弧に対応する開き括弧を探す
  *
  * @param {string[]} tokens
  * @param {number} end 閉じ括弧の位置
  * @returns {number} 見つからなければ -1
  */
-function openingIndex(tokens, end) {
+function findOpeningIndex(tokens, end) {
   const close = tokens[end];
   const open = Object.keys(OPENERS).find((o) => OPENERS[o] === close);
   let depth = 0;
@@ -60,7 +60,7 @@ function openingIndex(tokens, end) {
 }
 
 /**
- * 改行の疑似トークンを飛ばした、次のトークンの位置を返す
+ * 改行の疑似トークンを読み飛ばす
  *
  * @param {string[]} tokens
  * @param {number} index
@@ -86,12 +86,12 @@ function opensFunction(tokens, index) {
   const prev = skipNewlines(tokens, index - 1, -1);
   if (tokens[prev] === '=>') return true;
   if (tokens[prev] !== ')') return false;
-  const open = openingIndex(tokens, prev);
+  const open = findOpeningIndex(tokens, prev);
   return open > 0 && !CONTROL_KEYWORDS.has(tokens[skipNewlines(tokens, open - 1, -1)]);
 }
 
 /**
- * 型の注釈のトークンを読み、関数の本体の始まりの位置を返す
+ * 型の注釈のトークンを読み取る
  *
  * @param {string[]} tokens
  * @param {number} start : の次の位置
@@ -126,7 +126,7 @@ function readReturnType(tokens, start) {
  * @param {number} line 関数の宣言の行番号
  * @returns {boolean|null} 本体のない宣言や、判定できないときは null
  */
-function returnsValue({ tokens, lines }, line) {
+function hasReturnValue({ tokens, lines }, line) {
   const first = lines.indexOf(line);
   if (first === -1) return null;
   let i = first;
@@ -137,7 +137,7 @@ function returnsValue({ tokens, lines }, line) {
 
   let next = i;
   if (tokens[i] === '(') {
-    const close = closingIndex(tokens, i);
+    const close = findClosingIndex(tokens, i);
     if (close === -1) return null;
     next = skipNewlines(tokens, close + 1, 1);
   }
@@ -155,7 +155,7 @@ function returnsValue({ tokens, lines }, line) {
   if (tokens[next] !== '{') return null;
   if (type !== null) return !VOID_TYPE.test(type);
 
-  const end = closingIndex(tokens, next);
+  const end = findClosingIndex(tokens, next);
   if (end === -1) return null;
   const nested = [];
   for (let k = next + 1; k < end; k++) {
@@ -166,4 +166,4 @@ function returnsValue({ tokens, lines }, line) {
   return false;
 }
 
-module.exports = { tokenize, returnsValue };
+module.exports = { tokenize, hasReturnValue };

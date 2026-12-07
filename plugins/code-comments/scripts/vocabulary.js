@@ -10,9 +10,9 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { USER_VOCABULARY_PATH, loadSettings, loadVocabulary, lookupName } = require('./lib/settings');
+const { USER_VOCABULARY_PATH, loadSettings, loadVocabulary, classifyWord } = require('./lib/settings');
 const { SOURCE_PATHSPECS, scanComments } = require('./lib/scan');
-const { findFunctions, lineAbove, namePrefix, innerLines } = require('./lib/checks');
+const { findFunctions, findLineAbove, extractFirstWord, trimBlockLines } = require('./lib/checks');
 const vocabulary = require('../vocabulary.json');
 
 const WORD = /^[a-z]+$/;
@@ -20,7 +20,7 @@ const WORD = /^[a-z]+$/;
 const PREDICATE = /^(?:[^を\s]+を)?[\p{sc=Han}\p{sc=Katakana}\p{sc=Hiragana}ー]*[うくぐすずつぬぶむる]$/u;
 // 動詞の表にある動詞にこれらが付いた語（unescape など）は、1 語の述語で表しにくいため句を認める
 const PREFIXES = ['un', 'de', 're', 'dis', 'in', 'mis', 'pre'];
-const KIND_LABELS = { verb: '動詞', noun: '名詞', suffix: '末尾の語', 'third-person': '三人称単数' };
+const KIND_LABELS = { verb: '動詞', noun: '名詞', 'third-person': '三人称単数' };
 
 /**
  * ファイルに適用する設定と語彙表を表示する
@@ -29,7 +29,7 @@ const KIND_LABELS = { verb: '動詞', noun: '名詞', suffix: '末尾の語', 't
  * @returns {number} 終了コード
  */
 function show(file) {
-  const { words, suffixes, error, ...rules } = loadSettings(file && path.resolve(file));
+  const { words, error, ...rules } = loadSettings(file && path.resolve(file));
   console.log(JSON.stringify({ ...rules, error }, null, 2));
   const sorted = [...words].sort(([a], [b]) => a.localeCompare(b));
   const source = (s) => (s === 'user' ? '、ユーザーが追加' : '');
@@ -39,7 +39,6 @@ function show(file) {
   }
   console.log('\n名詞（述語は返す）');
   for (const [word, entry] of sorted.filter(([, e]) => e.kind === 'noun')) console.log(`${word}${source(entry.senses[0].source).replace('、', '（')}${entry.senses[0].source === 'user' ? '）' : ''}`);
-  console.log(`\n末尾の語（述語は返す）: ${suffixes.join('、')}`);
   console.log('動詞の三人称単数（creates など）は、述語を判定するにする');
   return error ? 1 : 0;
 }
@@ -56,7 +55,7 @@ function hasVerbPrefix(verb, words) {
 }
 
 /**
- * 動詞の述語と補足の問題を返す
+ * 動詞の述語と補足を検査する
  *
  * @param {string} verb
  * @param {string|undefined} predicate
@@ -64,7 +63,7 @@ function hasVerbPrefix(verb, words) {
  * @param {Map<string, {kind: string, senses: {predicate: string, note: string}[]}>} words
  * @returns {string|null} 問題がなければ null
  */
-function verbProblem(verb, predicate, note, words) {
+function checkVerb(verb, predicate, note, words) {
   if (!predicate || !PREDICATE.test(predicate)) return '述語は「作成する」「返す」のような動詞の終止形にする';
   if (predicate.includes('を') && !hasVerbPrefix(verb, words)) {
     return '「名詞を動詞」の句は、接頭辞と動詞の表にある動詞でできた動詞（unescape など）だけに使える';
@@ -105,7 +104,7 @@ function add(kind, word, predicate, note) {
     console.error(error);
     return 2;
   }
-  const problem = kind === 'verb' ? verbProblem(word, predicate, note, words) : words.has(word) && `${word} はすでに語彙表にある`;
+  const problem = kind === 'verb' ? checkVerb(word, predicate, note, words) : words.has(word) && `${word} はすでに語彙表にある`;
   if (problem) {
     console.error(problem);
     return 1;
@@ -120,12 +119,12 @@ function add(kind, word, predicate, note) {
 }
 
 /**
- * summary の末尾の述語を返す
+ * summary の末尾の述語を抜き出す
  *
  * @param {string} summary
  * @returns {string} 最後の助詞か読点より後ろの部分
  */
-function lastPredicate(summary) {
+function extractLastPredicate(summary) {
   return summary.replace(/。$/, '').split(/[をにでがはとか、]/).pop();
 }
 
@@ -135,7 +134,7 @@ function lastPredicate(summary) {
  * @param {string} dir
  * @returns {number} 終了コード
  */
-function stats(dir) {
+function showStats(dir) {
   const files = execFileSync('git', ['ls-files', '-z', '--', ...SOURCE_PATHSPECS], { cwd: dir, encoding: 'utf8' })
     .split('\0')
     .filter(Boolean);
@@ -147,12 +146,12 @@ function stats(dir) {
     const { blocks, stringLines } = scanComments(source);
     const docByEnd = new Map(blocks.filter((b) => b.isDoc).map((b) => [b.end, b]));
     for (const fn of findFunctions(lines, stringLines)) {
-      const word = namePrefix(fn.name);
+      const word = extractFirstWord(fn.name);
       if (word === '' || fn.accessor !== null || fn.name === 'constructor') continue;
-      const doc = docByEnd.get(lineAbove(lines, fn.line));
-      const summary = doc && innerLines(doc.lines).find((l) => l.text !== '' && !l.text.startsWith('@'));
-      const known = lookupName(fn.name, word, loaded);
-      const predicate = summary ? lastPredicate(summary.text) : '（docblock なし）';
+      const doc = docByEnd.get(findLineAbove(lines, fn.line));
+      const summary = doc && trimBlockLines(doc.lines).find((l) => l.text !== '' && !l.text.startsWith('@'));
+      const known = classifyWord(word, loaded.words);
+      const predicate = summary ? extractLastPredicate(summary.text) : '（docblock なし）';
       const status = !known ? 'なし' : `${KIND_LABELS[known.kind]}、${known.predicates.includes(predicate) ? '一致' : `違う（${known.predicates.join('・')}）`}`;
       const key = `${word}\0${predicate}\0${status}`;
       const entry = pairs.get(key) || { count: 0, examples: [] };
@@ -173,7 +172,7 @@ function stats(dir) {
 const [command, ...args] = process.argv.slice(2);
 if (command === 'show') process.exitCode = show(args[0]);
 else if (command === 'add') process.exitCode = add(args[0], args[1], args[2], args[3]);
-else if (command === 'stats') process.exitCode = stats(path.resolve(args[0] || '.'));
+else if (command === 'stats') process.exitCode = showStats(path.resolve(args[0] || '.'));
 else {
   console.error('使い方: vocabulary.js show [ファイル] | add verb <動詞> <述語> <補足> | add noun <名詞> | stats [ディレクトリ]');
   process.exitCode = 2;
