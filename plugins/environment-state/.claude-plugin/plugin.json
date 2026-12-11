@@ -1,6 +1,6 @@
 {
   "name": "environment-state",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "電池、ネットワーク、時刻、CPU、ディスクのうち設定で選んだ状態を、メッセージごとのコンテキストに注入する",
   "author": {
     "name": "ochx1306"

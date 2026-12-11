@@ -9,7 +9,7 @@ const STATE_PATH = path.join(DIRECTORY, 'state.json');
 const PROMPTED_SESSIONS_PATH = path.join(DIRECTORY, 'prompted-sessions.json');
 
 const ITEMS = ['time', 'battery', 'network', 'cpu', 'disk'];
-const DEFAULT_SLOW_RATIO = 1.5;
+const DEFAULT_SLOW_RATIO = 2;
 const DEFAULT_LOW_GIB = 20;
 
 /**

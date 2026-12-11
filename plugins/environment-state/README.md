@@ -46,7 +46,7 @@
     "work": ["職場の Wi-Fi の SSID"],
     "tethering": ["テザリングの SSID"]
   },
-  "cpu": { "slowRatio": 1.5 },
+  "cpu": { "slowRatio": 2 },
   "disk": { "lowGiB": 20 }
 }
 ```
@@ -55,7 +55,7 @@
 |---|---|---|
 | `items` | 伝える項目。書いていない項目は伝えない | すべて false |
 | `network.home`、`network.work`、`network.tethering` | 家、職場、テザリングのネットワークの名前。`/environment-state:setup` で、いまの接続を登録できる | `[]` |
-| `cpu.slowRatio` | 普段の何倍の時間がかかったら遅いとみなすか | `1.5` |
+| `cpu.slowRatio` | 普段（最近の約 1 日の測定値の中央値）の何倍の時間がかかったら遅いとみなすか | `2` |
 | `disk.lowGiB` | 空きが何 GiB より少なければ少ないとみなすか | `20` |
 
 項目の電池、ネットワーク、CPU を変えたら、`/environment-state:setup` でタスクを登録し直す。

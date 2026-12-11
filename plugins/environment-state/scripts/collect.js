@@ -11,6 +11,22 @@ const PLUGIN_VERSION = require('../.claude-plugin/plugin.json').version;
 const BENCHMARK_BYTES = 8 * 1024 * 1024;
 const BENCHMARK_ROUNDS = 4;
 const BENCHMARK_REPEATS = 3;
+// 普段の速さを求めるために覚えておく、電源の状態ごとの測定値の数。5 分ごとに測ると約 1 日分
+const HISTORY_LIMIT = 288;
+
+/**
+ * 数の一覧の中央値を返す
+ *
+ * 数が偶数個のときは、中央の 2 つの平均にする。
+ *
+ * @param {number[]} values 空でない一覧
+ * @returns {number}
+ */
+function getMedian(values) {
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
 
 /**
  * 決まった量の SHA-256 の計算にかかる時間を返す
@@ -29,8 +45,7 @@ function getBenchmarkDuration() {
     }
     durations.push(Number(process.hrtime.bigint() - start) / 1e6);
   }
-  durations.sort((left, right) => left - right);
-  return durations[Math.floor(durations.length / 2)];
+  return getMedian(durations);
 }
 
 /**
@@ -81,10 +96,10 @@ function writeCollectedState() {
     // Windows は電池のときに裏のプロセスを遅くするため、普段の速さを電源の状態ごとに分けて持つ。
     // 電池を選んでいないときは、電源の状態がわからないため、1 つにまとめる
     const powerSource = state.battery?.status === 2 ? 'ac' : state.battery?.status === 1 ? 'battery' : 'unknown';
-    const baselines = { ...previous.cpu?.baselines };
-    // 普段の速さは、その電源の状態でこれまでに測った最も速い値とする
-    baselines[powerSource] = Math.min(baselines[powerSource] ?? milliseconds, milliseconds);
-    state.cpu = { milliseconds, baselineMilliseconds: baselines[powerSource], powerSource, baselines };
+    const histories = { ...previous.cpu?.histories };
+    histories[powerSource] = [...(histories[powerSource] ?? []), milliseconds].slice(-HISTORY_LIMIT);
+    // 普段の速さは、その電源の状態での最近の値の中央値とする。たまたま速かった 1 回や遅かった 1 回に引きずられないため
+    state.cpu = { milliseconds, baselineMilliseconds: getMedian(histories[powerSource]), powerSource, histories };
   }
   writeJson(STATE_PATH, state);
 }
