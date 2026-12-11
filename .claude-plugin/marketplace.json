@@ -23,6 +23,11 @@
       "name": "instructions",
       "source": "./plugins/instructions",
       "description": "どの環境とリポジトリでも守らせる作業の指示を、毎セッションのコンテキストに注入する"
+    },
+    {
+      "name": "environment-state",
+      "source": "./plugins/environment-state",
+      "description": "電池、ネットワーク、時刻、CPU、ディスクのうち設定で選んだ状態を、メッセージごとのコンテキストに注入する"
     }
   ]
 }
