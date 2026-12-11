@@ -22,6 +22,13 @@ const { readHunks, stageHunks, stageContent } = require('./lib/hunks');
 
 const SENSITIVE = /(^|\/)(\.env(?!\.(example|sample|template)$)(\.[^/]+)?|id_rsa|id_ed25519|credentials[^/]*|secrets?[^/]*|[^/]+\.(pem|key|p12|pfx))$/i;
 const GENERATED = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock|dist\/|build\/|vendor\/|[^/]+\.min\.(js|css)$)/;
+// ロックファイルと、その依存を宣言するファイルの名前の組。宣言を変えた実装に伴うロックファイルの変更は、分けると依存が合わなくなるため、混在の警告から外す
+const LOCKFILE_MANIFESTS = {
+  'package-lock.json': 'package.json',
+  'yarn.lock': 'package.json',
+  'pnpm-lock.yaml': 'package.json',
+  'composer.lock': 'composer.json',
+};
 // git の空のツリーのハッシュ。親のないコミットの比較先に使う
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
@@ -126,7 +133,9 @@ function inspect(root, message, amend) {
   }
   if (signals.sensitive.length > 0) warnings.push(`機密の可能性があるファイルがステージされている: ${signals.sensitive.join(', ')}`);
   if (signals.gitignore.length > 0 && staged.length > signals.gitignore.length) warnings.push('.gitignore の変更と他の変更が同じコミットにある');
-  if (signals.generated.length > 0 && staged.length > signals.generated.length) warnings.push(`生成物やロックファイルと実装の変更が同じコミットにある: ${signals.generated.join(', ')}`);
+  const stagedNames = new Set(staged.map((p) => path.posix.basename(p)));
+  const unexplainedGenerated = signals.generated.filter((p) => !stagedNames.has(LOCKFILE_MANIFESTS[path.posix.basename(p)]));
+  if (unexplainedGenerated.length > 0 && staged.length > signals.generated.length) warnings.push(`生成物やロックファイルと実装の変更が同じコミットにある: ${unexplainedGenerated.join(', ')}`);
   if (staged.length >= config.commit.maxFiles) warnings.push(`ファイル数が ${config.commit.maxFiles} 以上（${staged.length}）`);
   if (!auto && amend && runGit(['branch', '-r', '--contains', 'HEAD'], root).stdout.trim() !== '') {
     warnings.push('push 済みのコミットを --amend しようとしている');
