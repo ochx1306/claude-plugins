@@ -1,6 +1,6 @@
 ---
 name: docblock
-description: JS・TS の関数の docblock を、関数名の語彙表と言語ごとの決まりに沿って書く・整える。「docblock を書いて」「docblock を足して」「docblock を整えて」と言われたとき、missing-docblock・unknown-word・predicate-mismatch・param-missing・returns-missing などの検出結果をまとめて直すときに使う。
+description: PHP・JS・TS の関数の docblock を、関数名の語彙表と言語ごとの決まりに沿って書く・整える。「docblock を書いて」「docblock を足して」「docblock を整えて」と言われたとき、missing-docblock・unknown-word・predicate-mismatch・param-missing・returns-missing などの検出結果をまとめて直すときに使う。
 argument-hint: "[ファイルかディレクトリ]"
 allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/../../scripts/vocabulary.js" *), Bash(node "${CLAUDE_SKILL_DIR}/../../scripts/check-comments.js" *)
 ---
@@ -21,10 +21,11 @@ node "${CLAUDE_SKILL_DIR}/../../scripts/vocabulary.js" show <ファイル>
 
 | 項目 | 意味 |
 |---|---|
-| `types` | `forbidden` ならタグに型を書かない、`required` なら `{型}` を書く、`any` なら問わない |
+| `types` | `forbidden` ならタグに型を書かない、`required` なら型を書く（JS・TS は `{型}`）、`native` なら宣言のない引数と戻り値にだけ型を書く（PHP）、`any` なら問わない |
 | `params` | `all` ならすべての引数に `@param` を書く、`any` なら 1 つでも書いたらすべて書く |
 | `returns` | `value` なら値を返す関数にだけ `@returns` を書き、返さない関数には書かない。`off` なら問わない |
 | `names` | `true` なら、関数名の先頭の語が語彙表にあるかも検査する |
+| `varDocblock` | PHP だけ。`one-line` なら `@var` だけの docblock を 1 行の `/** @var 型 説明 */` にする。`any` なら問わない |
 
 ### 2. 対象を見つける
 
@@ -55,9 +56,29 @@ export function createUser(name: string, email: string): User {
   - 先頭が動詞（`create`）: 語彙表の述語（作成する）。述語が複数ある動詞（`read` の読み込む・読み取る）は、補足を見て意味の合うほうを選ぶ。
   - 先頭が名詞の表にある語: 返す。
   - 先頭が動詞の三人称単数（`creates`）: 判定する。「〜かを判定する」と書く。
-  - 大文字で始まる名前、`constructor`、getter と setter: 決まりはない。
+  - 大文字で始まる名前、`constructor`、getter と setter、PHP の `__` で始まるメソッド: 決まりはない。
+  - snake_case の名前（`get_user`）も、先頭の語（`get`）で決める。
 - **詳細**: 任意。コードを読んでもわからない理由や前提だけを書く。
 - **タグ**: `params`・`returns`・`types` の決まりに従う。何を返すかは、summary ではなく `@returns` に書く。
+
+PHP では、タグを PHPDoc の書き方にする。戻り値は `@return`、引数は `@param 型 $名前 説明` と書く。
+
+```php
+/**
+ * 利用者を返す
+ *
+ * @param $id 利用者の番号
+ * @param array<int, string> $tags 絞り込むタグ
+ * @param array $options 取得の条件
+ * @return 見つからなければ null
+ */
+public function getUser(int $id, array $tags, $options): ?User
+```
+
+- 型を宣言した引数と戻り値には、宣言と同じ型を書かない（`$id` の `int`、戻り値の `?User`）。宣言より詳しい型（`$tags` の `array<int, string>`）は書く。
+- 型を宣言していない引数と戻り値には、型を書く（`$options` の `array`）。
+- 値を返さない関数には `@return` を書かない。ただし、戻り値の型を宣言していないときは `@return void` を書いてよい。
+- プロパティや変数の型だけを示す docblock は、summary を書かずに `@var` だけにしてよい。
 
 ### 4. 語彙表にない語は提案する
 
@@ -96,7 +117,7 @@ node "${CLAUDE_SKILL_DIR}/../../scripts/vocabulary.js" stats <リポジトリの
 
 ## 設定
 
-言語ごとの決まりの既定値は、プラグインの `languages/ts.json` と `languages/js.json` にある。`~/.claude/ochx1306/code-comments/config.json` で上書きできる。`repos` の `path` に一致するルールのうち、最も長いものを最上位の設定に重ねる。
+言語ごとの決まりの既定値は、プラグインの `languages/ts.json`、`languages/js.json`、`languages/php.json` にある。`~/.claude/ochx1306/code-comments/config.json` で上書きできる。`repos` の `path` に一致するルールのうち、最も長いものを最上位の設定に重ねる。
 
 ```json
 {
