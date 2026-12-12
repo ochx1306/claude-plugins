@@ -27,6 +27,14 @@ const CODE_LIKE = [
   /^[A-Za-z_$][\w$.]*\(.*\)\s*;?$/,
 ];
 const JAPANESE = /[ぁ-んァ-ヶ一-龠]/;
+// 識別子や型として書いた部分。経緯の語と同じ綴りの英単語（`changed` など）を、文の言葉と取り違えないため
+const CODE_SPANS = [
+  /`[^`]*`/g,
+  /\{[^{}]*\}/g,
+  /[\w$]+(?:[-./:][\w$]+)+/g,
+  /\b[a-z][a-z0-9]*[A-Z][\w$]*/g,
+  /\b\w*_\w*/g,
+];
 const DIVIDER = [/^[-=*#/~_+]{3,}$/, /^[-=*#~]{2,}.*[-=*#~]{2,}$/];
 // クラス名だけの括弧は、外すと指す先がわからなくなることがあるため対象にしない。半角の括弧は関数呼び出しと区別するため、直前が識別子のものを除く
 const PAREN_REFERENCE = /(?:（|(?<![\w$])\()[\w$./\\-]*(?:\.(?:jsx?|mjs|cjs|tsx?|mts|cts|json|sql)|\(\))[）)]/;
@@ -512,6 +520,16 @@ function checkSummary(summary, isFunction, words) {
 }
 
 /**
+ * 識別子や型として書いた部分を空白に置き換える
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function maskCodeSpans(text) {
+  return CODE_SPANS.reduce((masked, re) => masked.replace(re, (span) => ' '.repeat(span.length)), text);
+}
+
+/**
  * コメント本文の語彙・経緯語・括弧の参照・TODO・コメントアウトされたコード・区切り線・タグのそろえを検査する
  *
  * @param {{line: number, text: string}} comment
@@ -529,9 +547,10 @@ function checkCommentText(comment, isDoc) {
   for (const r of replacements) {
     if (r.re.test(text)) add('replace-word', `「${r.label || r.pattern}」は「${r.suggest}」にする（${r.reason}）`);
   }
-  const hit = history.find((re) => re.test(text));
+  const prose = maskCodeSpans(text);
+  const hit = history.find((re) => re.test(prose));
   if (hit) {
-    add('history', `変更経緯を書いていないか確認する（「${text.match(hit)[0]}」）。経緯はコミットメッセージや PR 説明に書く`);
+    add('history', `変更経緯を書いていないか確認する（「${prose.match(hit)[0]}」）。経緯はコミットメッセージや PR 説明に書く`);
   }
   if (PAREN_REFERENCE.test(text)) {
     add('paren-reference', `括弧でパスやメソッド名を添えない（「${text.match(PAREN_REFERENCE)[0]}」）。移動するとコメントだけが古くなる。括弧を外すと指す先がわからなくなるものは残す`);
