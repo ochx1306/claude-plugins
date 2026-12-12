@@ -396,6 +396,8 @@ function checkMarkdown(source, options = {}) {
       headingCount += 1;
     }
 
+    // 項目の中に字下げして置いた表は、項目の文ではないため、文末の判定に使わず、項目も閉じない
+    const tableInItem = lastItem !== null && /^\s+\|/.test(raw);
     const item = THEMATIC_BREAK.test(raw) ? null : raw.match(LIST_ITEM);
     if (item) {
       const indent = item[1].length;
@@ -404,7 +406,7 @@ function checkMarkdown(source, options = {}) {
       const maskedItem = masked[i].match(LIST_ITEM);
       lastItem = { line, end: itemEnd(item[2]), text: maskedItem ? maskedItem[2] : item[2] };
       lists.get(indent).push(lastItem);
-    } else if (raw.trim() !== '') {
+    } else if (raw.trim() !== '' && !tableInItem) {
       if (lastItem && !level && (/^\s/.test(raw) || prev !== '')) {
         lastItem.end = itemEnd(raw);
         lastItem.text += ` ${masked[i].trim()}`;
