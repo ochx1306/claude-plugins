@@ -3,7 +3,7 @@
 //   node token-diff.js [--from REV] [--to REV] [パス...]
 //   node token-diff.js --files 変更前 変更後
 //   node token-diff.js --dump ファイル
-// JS・TS のファイルの変更がコメントと空白だけかを、トークン列の比較で確かめる。
+// PHP・JS・TS のファイルの変更がコメントと空白だけかを、トークン列の比較で確かめる。
 // --from の既定は HEAD、--to の既定は作業ツリー。パスを省略すると、2 つの版の間で変わったファイルをすべて比べる。
 // 終了コード: 0 = すべて一致 / 1 = 差分あり / 2 = 失敗
 const { execFileSync } = require('child_process');
@@ -11,12 +11,13 @@ const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');
 const { findDiffHunks } = require('./lib/tokens');
+const { tokenizePhp } = require('./lib/tokenize-php');
 const { tokenizeJs } = require('./lib/tokenize-js');
 
 const PLAIN_JS = new Set(['js', 'mjs', 'cjs']);
 const JSX = new Set(['jsx', 'tsx']);
 const TS = new Set(['ts', 'mts', 'cts']);
-const EXTENSIONS = [...PLAIN_JS, ...JSX, ...TS];
+const EXTENSIONS = ['php', ...PLAIN_JS, ...JSX, ...TS];
 const PATHSPECS = EXTENSIONS.map((ext) => `*.${ext}`);
 const MAX_BUFFER = 1024 * 1024 * 1024;
 const MAX_DISPLAY_LENGTH = 300;
@@ -73,6 +74,7 @@ function getExtension(filePath) {
  */
 function tokenize(filePath, source) {
   const ext = getExtension(filePath);
+  if (ext === 'php') return tokenizePhp(source);
   if (PLAIN_JS.has(ext) || JSX.has(ext)) return tokenizeJs(source, true);
   if (TS.has(ext)) return tokenizeJs(source, false);
   throw new Error('対象外の拡張子');
@@ -108,6 +110,24 @@ function joinTokens(tokens, start, end) {
 }
 
 /**
+ * PHP のバージョンで解釈が変わる構文の注意を集める
+ *
+ * 変更の前後で行番号だけが違う同じ注意は、変更後のものだけにする。
+ *
+ * @param {{notes?: string[]}} before
+ * @param {{notes?: string[]}} after
+ * @returns {string[]} 表示する行
+ */
+function collectVersionNotes(before, after) {
+  const notes = new Map();
+  for (const note of [...(after.notes || []), ...(before.notes || [])]) {
+    const key = note.replace(/^\d+行目: /, '');
+    if (!notes.has(key)) notes.set(key, `  [注意] ${note}`);
+  }
+  return [...notes.values()];
+}
+
+/**
  * 1 組のソースを比較する
  *
  * @param {{label: string, beforePath: string, afterPath: string, before: string, after: string}} pair
@@ -126,11 +146,12 @@ function compare({ label, beforePath, afterPath, before, after }) {
   } catch (e) {
     return { status: 'failed', lines: [`[ERROR] ${label}: 変更後を解析できない（${e.message}）`] };
   }
+  const notes = collectVersionNotes(a, b);
   const hunks = findDiffHunks(a.tokens, b.tokens);
   if (hunks.length === 0) {
-    return { status: 'same', lines: [`[OK] ${label}（${a.tokens.length} トークン一致）`] };
+    return { status: 'same', lines: [`[OK] ${label}（${a.tokens.length} トークン一致）`, ...notes] };
   }
-  const lines = [`[NG] ${label}（差分 ${hunks.length} か所・トークン数 ${a.tokens.length} → ${b.tokens.length}）`];
+  const lines = [`[NG] ${label}（差分 ${hunks.length} か所・トークン数 ${a.tokens.length} → ${b.tokens.length}）`, ...notes];
   for (const [aStart, aEnd, bStart, bEnd] of hunks) {
     lines.push(`  変更前 ${formatLineRange(a.lines, aStart, aEnd)} / 変更後 ${formatLineRange(b.lines, bStart, bEnd)}`);
     if (aStart < aEnd) lines.push(`    - ${joinTokens(a.tokens, aStart, aEnd)}`);
@@ -225,7 +246,7 @@ function compareRevisions(from, to, paths) {
   const { root, files } = listRevisionFiles(from, to, paths);
   const toLabel = to || '作業ツリー';
   if (files.length === 0) {
-    console.log(`比べるファイルがない（${from} と ${toLabel} の間で変わった JS・TS のファイルがない）`);
+    console.log(`比べるファイルがない（${from} と ${toLabel} の間で変わった PHP・JS・TS のファイルがない）`);
     return EXIT.same;
   }
   console.log(`比較: ${from} → ${toLabel}（${files.length} ファイル）`);
