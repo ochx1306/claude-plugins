@@ -136,6 +136,46 @@ function classifyWord(word, words) {
 }
 
 /**
+ * repos のうち、リポジトリに適用するルールを探す
+ *
+ * path に一致するルールのうち、最も長いものを選ぶ。
+ *
+ * @param {{path: string}[]} repos
+ * @param {string} root リポジトリのルート
+ * @returns {object} 一致するルールがなければ空のオブジェクト
+ */
+function findRepoRule(repos, root) {
+  const repo = normalizePath(root);
+  return repos
+    .filter((r) => {
+      const rulePath = normalizePath(r.path);
+      return repo === rulePath || repo.startsWith(rulePath.endsWith(path.sep) ? rulePath : rulePath + path.sep);
+    })
+    .sort((a, b) => b.path.length - a.path.length)[0] || {};
+}
+
+/**
+ * ファイルが設定の excludePaths に当たるかを判定する
+ *
+ * excludePaths はリポジトリのルートからの前方一致。repos の path に一致するルールの値を、最上位の値より優先する。
+ *
+ * @param {string} filePath
+ * @returns {boolean} 設定がないか読めないとき、リポジトリの外のときは false
+ */
+function isExcluded(filePath) {
+  const config = readJson(CONFIG_PATH);
+  const root = findRepoRoot(filePath);
+  if (config.value === null || root === null) return false;
+  const { repos = [] } = config.value;
+  if (!Array.isArray(repos) || repos.some((r) => typeof r.path !== 'string')) return false;
+  const paths = findRepoRule(repos, root).excludePaths ?? config.value.excludePaths ?? [];
+  if (!Array.isArray(paths)) return false;
+  const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const relative = fold(path.relative(root, path.resolve(filePath)).split(path.sep).join('/'));
+  return paths.some((p) => typeof p === 'string' && relative.startsWith(fold(p.replace(/^\.\//, ''))));
+}
+
+/**
  * ファイルに適用する docblock の設定を読み込む
  *
  * 言語の既定値に、ユーザーの設定の languages、repos の path に一致するルールのうち最も長いものの languages を順に重ねる。
@@ -159,15 +199,7 @@ function loadSettings(filePath) {
     return { ...base, error: `${CONFIG_PATH} の repos は path を持つオブジェクトの配列にする` };
   }
   const root = findRepoRoot(filePath);
-  const rule = root === null
-    ? {}
-    : repos
-      .filter((r) => {
-        const rulePath = normalizePath(r.path);
-        const repo = normalizePath(root);
-        return repo === rulePath || repo.startsWith(rulePath.endsWith(path.sep) ? rulePath : rulePath + path.sep);
-      })
-      .sort((a, b) => b.path.length - a.path.length)[0] || {};
+  const rule = root === null ? {} : findRepoRule(repos, root);
   const merged = { ...base, ...languages[language], ...(rule.languages || {})[language] };
   for (const [key, values] of Object.entries(ALLOWED)) {
     if (OPTIONAL_KEYS.has(key) && !(key in defaults)) continue;
@@ -178,4 +210,4 @@ function loadSettings(filePath) {
   return merged;
 }
 
-module.exports = { CONFIG_PATH, USER_VOCABULARY_PATH, getLanguage, loadSettings, loadVocabulary, classifyWord };
+module.exports = { CONFIG_PATH, USER_VOCABULARY_PATH, getLanguage, loadSettings, loadVocabulary, classifyWord, isExcluded };

@@ -7,7 +7,7 @@ PHP・JS・TS のコメントと docblock を、決まった原則と語彙で�
 | 機能 | 動き |
 |---|---|
 | 原則の注入 | セッションの開始時に、コメントの原則（`rules/comments.md`）を Claude に伝える |
-| 編集のたびの検査 | Claude が PHP・JS・TS のファイルを編集すると、変わった行のコメントと docblock を検査し、問題があれば差し戻す。対象は、git の作業ツリーにあり ignore されていないファイルだけ |
+| 編集のたびの検査 | Claude が PHP・JS・TS のファイルを編集すると、変わった行のコメントと docblock を検査し、問題があれば差し戻す。対象は、git の作業ツリーにあるファイルだけ。ignore したファイルも対象にする。設定の `excludePaths` に書いたパスと、`.gitattributes` で `linguist-generated` を付けたファイルは検査しない |
 | コミットの前の検査 | Claude が `git commit` を実行する前に、コミットに入る行を同じ決まりで検査し、問題があれば一度止める。シェルのコマンドで書き換えた行や、ユーザーが書いた行も対象になる。同じ指摘のままもう一度実行すると通る |
 | 生成物の除外 | `.gitattributes` で `linguist-generated` を付けたファイルは検査しない |
 | `/code-comments:check` | 編集のたびと同じ検査を、ブランチ全体やディレクトリに実行する |
@@ -35,7 +35,7 @@ PHP・JS・TS のコメントと docblock を、決まった原則と語彙で�
 
 | ファイル | 中身 |
 |---|---|
-| `config.json` | 言語ごとの docblock の決まりの上書き。`repos` でリポジトリごとに変えられる |
+| `config.json` | 言語ごとの docblock の決まりの上書き（`languages`）と、検査しないパス（`excludePaths`。リポジトリのルートからの前方一致）。`repos` でリポジトリごとに変えられ、リポジトリのルールの値が最上位の値を置き換える |
 | `vocabulary.json` | ユーザーが承認して追加した関数名の語。`scripts/vocabulary.js add` で追加する |
 
 言語ごとの決まりの既定値は `languages/`、関数名の語彙表の既定値は `vocabulary/` にある。書き方と語彙表の決まりは、`skills/docblock/SKILL.md` にある。

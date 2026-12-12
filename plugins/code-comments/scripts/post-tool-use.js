@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { isSource } = require('./lib/scan');
 const { checkSource } = require('./lib/checks');
-const { loadSettings } = require('./lib/settings');
+const { loadSettings, isExcluded } = require('./lib/settings');
 const { getChangedLinesFromGit, getChangedLinesFromPatch, getAddedLinesFromEdits } = require('./lib/added-lines');
 const { formatFindings } = require('./check-comments');
 const { isGenerated } = require('./lib/generated');
@@ -13,8 +13,8 @@ const { isGenerated } = require('./lib/generated');
 /**
  * 検査の対象のファイルかを判定する
  *
- * 一時ファイルなどの使い捨てのスクリプトを対象にしないため、git の作業ツリーにあり ignore されていないものに限る。
- * .gitattributes で生成物に指定したファイルも対象にしない。
+ * 一時ファイルなどの使い捨てのスクリプトを対象にしないため、git の作業ツリーにあるものに限る。ignore されていても対象にする。
+ * 設定の excludePaths に当たるものと、.gitattributes で生成物に指定したものは対象にしない。
  *
  * @param {string} filePath
  * @returns {boolean}
@@ -27,13 +27,7 @@ function isTarget(filePath) {
   } catch {
     return false;
   }
-  try {
-    // ignore されていれば終了コード 0、されていなければ 1 で終わる
-    run(['check-ignore', '-q', path.basename(filePath)]);
-    return false;
-  } catch {
-    return !isGenerated(filePath);
-  }
+  return !isExcluded(filePath) && !isGenerated(filePath);
 }
 
 /**

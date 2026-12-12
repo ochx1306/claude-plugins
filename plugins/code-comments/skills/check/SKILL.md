@@ -42,7 +42,7 @@ node "${CLAUDE_SKILL_DIR}/../../scripts/check-comments.js" --all src/
 | `--include-untracked` | 未追跡のファイルも対象にする。パスに直接指定したファイルは、付けなくても対象にする | 対象にしない |
 | `--all` | 変更に関係なく、対象のファイルの全体を検査する | 変更に関係する問題だけ |
 
-`.gitattributes` で `linguist-generated` を付けたファイルは検査しない。
+設定の `excludePaths` に書いたパスと、`.gitattributes` で `linguist-generated` を付けたファイルは検査しない。
 
 終了コードは、`0` が問題なし、`1` が問題あり、`2` が失敗。検査に失敗したファイルがあっても、残りのファイルは検査する。
 

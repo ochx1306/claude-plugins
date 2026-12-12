@@ -22,7 +22,7 @@ plugins/code-comments/
 
 - CLAUDE.md はプラグインに入れられないので、原則は SessionStart hook でコンテキストに注入する。
 - 原則はコードの修正中（レビュー対応など）にも効かせたいので、スキルではなく hook で常時有効にする。
-- 編集のたびの検査（PostToolUse hook）は、git の作業ツリーにあり ignore されていないファイルだけを対象にする。一時ファイルなどの使い捨てのスクリプトを対象にしないため。
+- 編集のたびの検査（PostToolUse hook）は、git の作業ツリーにあるファイルだけを対象にする。一時ファイルなどの使い捨てのスクリプトを対象にしないため。ignore したファイルも対象にし、検査しないファイルは設定の `excludePaths` にパスで書く。ignore の有無で決めず、検査しないものを明示させるため。`excludePaths` は、コミットの前の検査と `check` スキルにも効く。
 - コミットの前の検査（PreToolUse hook、`scripts/pre-tool-use.js`）は、Claude が実行する `git commit` の前に、コミットに入る行を検査する。
   - 編集のたびの検査は Edit・MultiEdit・Write でしか動かず、Bash・PowerShell で書き換えた行を検査しない。その穴を、コミットの前にまとめて検査して埋める。
   - ユーザーが書いた行も対象にする。コードの質を保つためで、誰が書いたかは区別しない。

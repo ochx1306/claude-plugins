@@ -11,7 +11,7 @@ const path = require('path');
 const { parseArgs } = require('util');
 const { SOURCE_PATHSPECS, isSource } = require('./lib/scan');
 const { checkSource } = require('./lib/checks');
-const { loadSettings } = require('./lib/settings');
+const { loadSettings, isExcluded } = require('./lib/settings');
 const { getChangedLinesFromGit } = require('./lib/added-lines');
 const { isGenerated } = require('./lib/generated');
 
@@ -101,7 +101,7 @@ function readStaged(file) {
  * ファイルのコメントを検査する
  *
  * 1 つのファイルの失敗で全体を止めず、どのファイルで失敗したかを示して残りを検査する。
- * .gitattributes で生成物に指定したファイルは、コメントを書く対象でないため検査しない。
+ * 設定の excludePaths に当たるファイルと、.gitattributes で生成物に指定したファイルは検査しない。
  *
  * @param {string[]} files 絶対パス
  * @param {{from: string, staged: boolean, all: boolean}} options all のときは、変わった行に限らずファイル全体を検査する
@@ -112,7 +112,7 @@ function checkFiles(files, { from, staged, all }, cwd = process.cwd()) {
   const lines = [];
   const errors = [];
   let count = 0;
-  for (const file of files.filter((f) => !isGenerated(f))) {
+  for (const file of files.filter((f) => !isGenerated(f) && !isExcluded(f))) {
     const label = path.relative(cwd, file).split(path.sep).join('/');
     try {
       const changed = all ? null : getChangedLinesFromGit(file, from, { staged });
