@@ -32,8 +32,7 @@ Claude Code に、コメント・Markdown・git の操作の決まりを守ら�
 
 ## 開発
 
-- 設計の理由: [docs/design.md](docs/design.md) と各プラグインの `DESIGN.md`
-- まだ手を付けていない作業: [docs/todo.md](docs/todo.md)
+- 設計と理由: [docs/design.md](docs/design.md) と各プラグインの `DESIGN.md`
 
 ## ライセンス
 
