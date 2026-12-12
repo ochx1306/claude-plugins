@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 
-const { execFileSync } = require('child_process');
 const fs = require('fs');
-const path = require('path');
 const { checkMarkdown } = require('../skills/style/scripts/check');
 const { getChangedLinesFromGit, getChangedLinesFromPatch } = require('./lib/changed-lines');
+const { getRepoRoot, loadExcludePaths, isGenerated, isExcluded } = require('./lib/exclusion');
 
 const MARKDOWN_FILE = /\.(?:md|markdown)$/i;
 // 違反ではなく用途の確認を求めるルール。編集のたびに差し戻すと作業の妨げになるため、スキルの検査でだけ報告する
@@ -13,26 +12,20 @@ const SKILL_ONLY_RULES = new Set(['h4', 'details']);
 /**
  * 検査の対象のファイルかを判定する
  *
- * memory など、リポジトリの外の Markdown を対象にしないため、git の作業ツリーにあり ignore されていないものに限る。
+ * memory など、リポジトリの外の Markdown を対象にしないため、git の作業ツリーにあるものに限る。
+ * ignore されていても対象にする。コミットしない作業用の文書も、同じ記法で書くため。
+ * 設定の excludePaths に当たるものと、.gitattributes で生成物に指定したものは対象にしない。
  *
  * @param {string} filePath
  * @returns {boolean}
  */
 function isTarget(filePath) {
   if (!MARKDOWN_FILE.test(filePath) || !fs.existsSync(filePath)) return false;
-  const run = (args) => execFileSync('git', args, { cwd: path.dirname(filePath), stdio: 'ignore' });
-  try {
-    run(['rev-parse', '--is-inside-work-tree']);
-  } catch {
-    return false;
-  }
-  try {
-    // ignore されていれば終了コード 0、されていなければ 1 で終わる
-    run(['check-ignore', '-q', path.basename(filePath)]);
-    return false;
-  } catch {
-    return true;
-  }
+  const root = getRepoRoot(filePath);
+  if (root === null) return false;
+  const { paths, error } = loadExcludePaths(root);
+  if (error) process.stderr.write(`markdown: ${error}。excludePaths を使わずに検査する\n`);
+  return !isExcluded(filePath, root, paths) && !isGenerated(filePath);
 }
 
 /**
