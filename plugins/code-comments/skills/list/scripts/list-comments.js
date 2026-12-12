@@ -8,9 +8,10 @@ const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');
 const { JS_EXTENSIONS, isSource, scanComments } = require('../../../scripts/lib/scan');
+const { getLanguage } = require('../../../scripts/lib/settings');
 
 const OTHER_EXTENSIONS = ['sql', 'css', 'scss', 'html'];
-const PATHSPECS = [...JS_EXTENSIONS, ...OTHER_EXTENSIONS, 'sample'].map((ext) => `*.${ext}`);
+const PATHSPECS = ['php', ...JS_EXTENSIONS, ...OTHER_EXTENSIONS, 'sample'].map((ext) => `*.${ext}`);
 const MAX_BUFFER = 1024 * 1024 * 1024;
 
 const C_BLOCK = ['/*', '*/'];
@@ -91,14 +92,15 @@ function putComment(comments, line, raw, from, to) {
 }
 
 /**
- * JS・TS のコメントの行を抜き出す
+ * PHP・JS・TS のコメントの行を抜き出す
  *
  * @param {string} source
+ * @param {'php'|'ts'|'js'} language
  * @returns {Map<number, string>} 行番号からコメントの部分への対応
  */
-function extractScriptComments(source) {
+function extractScriptComments(source, language) {
   const lines = source.split(/\r?\n/);
-  const { lineComments, blocks } = scanComments(source);
+  const { lineComments, blocks } = scanComments(source, language);
   const comments = new Map();
   const spans = [];
   for (const c of lineComments) spans.push({ line: c.line, from: c.column, to: lines[c.line - 1].length });
@@ -189,7 +191,7 @@ function extractMarkupComments(source, syntax) {
  */
 function extractComments(filePath, source) {
   const name = filePath.replace(/\.sample$/, '');
-  if (isSource(name)) return extractScriptComments(source);
+  if (isSource(name)) return extractScriptComments(source, getLanguage(name));
   return extractMarkupComments(source, SYNTAX[getExtension(name)] || DEFAULT_SYNTAX);
 }
 

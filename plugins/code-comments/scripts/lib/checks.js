@@ -1,7 +1,7 @@
 const path = require('path');
 const { scanComments } = require('./scan');
 const { loadSettings, classifyWord } = require('./settings');
-const { tokenize, hasReturnValue } = require('./returns');
+const { tokenize, hasReturnValue, hasPhpReturnValue } = require('./returns');
 
 const vocabulary = require(path.join(__dirname, '..', '..', 'vocabulary.json'));
 const banned = vocabulary.banned.map((b) => ({ ...b, re: new RegExp(b.pattern) }));
@@ -10,6 +10,9 @@ const history = vocabulary.history.map((p) => new RegExp(p, 'i'));
 const VOCABULARY_SCRIPT = path.join(__dirname, '..', 'vocabulary.js');
 
 const JS_KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'function', 'return', 'super']);
+// 無名関数は名前がないため、名前のある宣言だけを対象にする
+const PHP_FUNCTION = /^\s*(?:(?:abstract|final|public|protected|private|static|readonly)\s+)*function\s+&?([A-Za-z_\x80-\uffff][\w\x80-\uffff]*)\s*\(/;
+const PHP_VARIABLE = /\$([A-Za-z_\x80-\uffff][\w\x80-\uffff]*)/;
 const JS_FUNCTION = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[<(]/;
 // 関数の中のヘルパーまで拾うと誤検出が多いため、トップレベルの宣言だけを対象にする
 // 即時実行の関数（= (() => や = (function）は値を作る式で、関数の宣言ではないため除く
@@ -54,17 +57,19 @@ const MAX_COMMENT_LINES = 3;
  *
  * @param {string[]} lines
  * @param {Set<number>} stringLines 行頭が複数行の文字列の途中にある行。テストの中で文字列として書いたコードを宣言とみなさないため除く
+ * @param {'php'|'ts'|'js'} [language]
  * @returns {{line: number, name: string, accessor: 'get'|'set'|null}[]}
  */
-function findFunctions(lines, stringLines) {
-  const patterns = [JS_FUNCTION, JS_ARROW, JS_METHOD_WITH_MODIFIER, JS_METHOD];
+function findFunctions(lines, stringLines, language = 'js') {
+  const php = language === 'php';
+  const patterns = php ? [PHP_FUNCTION] : [JS_FUNCTION, JS_ARROW, JS_METHOD_WITH_MODIFIER, JS_METHOD];
   const found = [];
   lines.forEach((text, i) => {
     if (stringLines.has(i + 1)) return;
     for (const re of patterns) {
       const m = text.match(re);
-      if (m && !JS_KEYWORDS.has(m[1])) {
-        const accessor = text.match(ACCESSOR);
+      if (m && (php || !JS_KEYWORDS.has(m[1]))) {
+        const accessor = php ? null : text.match(ACCESSOR);
         found.push({ line: i + 1, name: m[1], accessor: accessor ? accessor[1] : null });
         break;
       }
@@ -76,7 +81,7 @@ function findFunctions(lines, stringLines) {
 /**
  * 関数宣言のすぐ上の行を探す
  *
- * デコレーターは docblock と宣言の間に入るため読み飛ばす。
+ * デコレーターと PHP のアトリビュートは docblock と宣言の間に入るため読み飛ばす。
  *
  * @param {string[]} lines
  * @param {number} line 関数宣言の行番号
@@ -84,7 +89,7 @@ function findFunctions(lines, stringLines) {
  */
 function findLineAbove(lines, line) {
   let i = line - 2;
-  while (i >= 0 && /^\s*@\w/.test(lines[i])) i--;
+  while (i >= 0 && /^\s*(?:@\w|#\[)/.test(lines[i])) i--;
   return i + 1;
 }
 
@@ -93,9 +98,14 @@ function findLineAbove(lines, line) {
  *
  * @param {string[]} lines
  * @param {number} line 関数宣言の行番号
- * @returns {string[]|null} 引数の括弧が見つからないときと、分割代入のように名前のない引数があるときは null
+ * @param {'php'|'ts'|'js'} [language]
+ * @returns {string[]|null} 引数の括弧が見つからないときと、分割代入のように名前のない引数があるときは null。PHP の名前は $ を除く
  */
-function listFunctionParams(lines, line) {
+function listFunctionParams(lines, line, language = 'js') {
+  if (language === 'php') {
+    const signature = readPhpSignature(lines, line);
+    return signature && signature.params.map((p) => p.name);
+  }
   // 引数が複数行にわたるときのため、宣言行から 20 行までを対象にする
   const text = lines.slice(line - 1, line + 19).join('\n');
   const open = text.indexOf('(');
@@ -136,15 +146,110 @@ function listFunctionParams(lines, line) {
 }
 
 /**
+ * PHP の関数のシグネチャから、引数と戻り値の型の宣言を読み取る
+ *
+ * @param {string[]} lines
+ * @param {number} line 関数宣言の行番号
+ * @returns {{params: {name: string, type: string|null}[], returnType: string|null}|null} 引数の括弧が見つからないときと、名前のない引数があるときは null
+ */
+function readPhpSignature(lines, line) {
+  // 引数が複数行にわたるときのため、宣言行から 20 行までを対象にする
+  const text = lines.slice(line - 1, line + 19).join('\n');
+  const open = text.indexOf('(', text.search(/\bfunction\b/));
+  if (open === -1) return null;
+  const parts = [];
+  let current = '';
+  let depth = 0;
+  let quote = null;
+  let close = -1;
+  for (let i = open; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === '\\') current += text[i++];
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+    } else if ('([{'.includes(c)) {
+      depth++;
+      if (depth === 1) continue;
+    } else if (')]}'.includes(c)) {
+      depth--;
+      if (depth === 0) {
+        parts.push(current);
+        close = i;
+        break;
+      }
+    } else if (c === ',' && depth === 1) {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += c;
+  }
+  if (close === -1) return null;
+
+  const params = [];
+  for (const part of parts) {
+    const t = part.replace(/#\[[^\]]*\]/g, '').split('=')[0].trim();
+    if (t === '') continue;
+    const m = t.match(PHP_VARIABLE);
+    if (!m) return null;
+    const type = t.slice(0, m.index).replace(/^(?:(?:public|private|protected|readonly)\s+)+/, '').replace(/(?:&|\.\.\.|\s)+$/, '').trim();
+    params.push({ name: m[1], type: type === '' ? null : type });
+  }
+  const returns = text.slice(close + 1).match(/^\s*:\s*([^{;]+?)\s*(?:[{;]|$)/);
+  return { params, returnType: returns ? returns[1].trim() : null };
+}
+
+/**
+ * PHPDoc のタグの本文の先頭から型を読み取る
+ *
+ * 型の中の空白（array<int, User> など）で区切らないよう、括弧の外の空白までを型とする。
+ *
+ * @param {string} rest タグ名の後の本文
+ * @returns {string|null} 先頭が変数名か日本語なら null
+ */
+function readPhpDocType(rest) {
+  if (rest === '' || /^(?:&|\.\.\.)?\$/.test(rest) || JAPANESE.test(rest[0])) return null;
+  let depth = 0;
+  let i = 0;
+  for (; i < rest.length; i++) {
+    const c = rest[i];
+    if ('<([{'.includes(c)) depth++;
+    else if ('>)]}'.includes(c)) depth--;
+    else if (/\s/.test(c) && depth <= 0) break;
+  }
+  return rest.slice(0, i);
+}
+
+/**
+ * PHP の型を、比較できる形に正規化する
+ *
+ * @param {string} type
+ * @returns {string} 小文字にし、空白と先頭の \ を除き、?T を T|null にして、合併型の並びをそろえたもの
+ */
+function normalizePhpType(type) {
+  const compact = type.replace(/\s+/g, '').toLowerCase();
+  const nullable = compact.startsWith('?') ? `${compact.slice(1)}|null` : compact;
+  return nullable.split('|').map((t) => t.replace(/^\\/, '')).sort().join('|');
+}
+
+/**
  * docblock の @param の名前を一覧にする
  *
  * @param {{lines: {text: string}[]}} block
- * @returns {string[]} options.name のような入れ子の @param は、先頭の名前にまとめる
+ * @param {'php'|'ts'|'js'} [language]
+ * @returns {string[]} options.name のような入れ子の @param は、先頭の名前にまとめる。PHP の名前は $ を除く
  */
-function listDocParams(block) {
+function listDocParams(block, language = 'js') {
   const names = [];
   for (const { text } of block.lines) {
     if (!/^@param\b/.test(text)) continue;
+    if (language === 'php') {
+      const m = text.match(PHP_VARIABLE);
+      if (m && !names.includes(m[1])) names.push(m[1]);
+      continue;
+    }
     let rest = text.slice('@param'.length).trim();
     if (rest.startsWith('{')) rest = rest.slice(findClosingBrace(rest) + 1).trim();
     const m = rest.match(/^\[?(?:\.\.\.)?([A-Za-z_$][\w$]*)/);
@@ -173,10 +278,10 @@ function findClosingBrace(text) {
  *
  * @param {string[]} lines
  * @param {number} start docblock の開始行の行番号
- * @returns {boolean} docblock より前に空行・'use strict'・行コメントしかなければ true
+ * @returns {boolean} docblock より前に空行・<?php・'use strict'・行コメントしかなければ true
  */
 function isFileHeader(lines, start) {
-  return lines.slice(0, start - 1).every((l) => /^\s*(?:\/\/|['"]use strict['"];?\s*$|$)/.test(l));
+  return lines.slice(0, start - 1).every((l) => /^\s*(?:<\?php\s*$|\/\/|#(?!\[)|['"]use strict['"];?\s*$|$)/.test(l));
 }
 
 /**
@@ -193,7 +298,8 @@ function isFileHeader(lines, start) {
  */
 function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged, settings, getTokens) {
   const findings = [];
-  for (const fn of findFunctions(lines, stringLines)) {
+  const php = settings.language === 'php';
+  for (const fn of findFunctions(lines, stringLines, settings.language)) {
     const above = findLineAbove(lines, fn.line);
     const doc = docByEnd.get(above);
     // 関数の間に別の関数を入れると、もとの関数の宣言行は変わらず、すぐ上の行だけが追加された行になる
@@ -201,7 +307,9 @@ function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged, settin
     if (!touched) continue;
 
     const word = extractFirstWord(fn.name);
-    const named = fn.accessor === null && fn.name !== 'constructor' && word !== '';
+    // PHP の __ で始まるメソッドは、言語が名前を決めているため名前を検査しない
+    const special = fn.name === 'constructor' || (php && fn.name.startsWith('__'));
+    const named = fn.accessor === null && !special && word !== '';
     const entry = named ? classifyWord(word, settings.words) : null;
     if (settings.names && named && entry === null) {
       findings.push({
@@ -219,8 +327,8 @@ function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged, settin
       continue;
     }
 
-    const documented = listDocParams(doc);
-    const actual = listFunctionParams(lines, fn.line);
+    const documented = listDocParams(doc, settings.language);
+    const actual = listFunctionParams(lines, fn.line, settings.language);
     if (actual !== null && !doc.lines.some((l) => INHERIT_DOC.test(l.text))) {
       if (documented.some((name) => !actual.includes(name))) {
         findings.push({
@@ -233,14 +341,14 @@ function checkFunctions(lines, stringLines, docByEnd, isAdded, isChanged, settin
       // params が any の言語では、@param を 1 つも書いていない docblock は書き方の方針の問題なので、突き合わせない
       if (settings.params === 'all' || documented.length > 0) findings.push(...checkParamList(fn, documented, actual));
     }
-    findings.push(...checkTagTypes(fn, doc, settings));
-    if (settings.returns === 'value' && fn.accessor !== 'set' && fn.name !== 'constructor') {
+    findings.push(...(php ? checkPhpTagTypes(fn, doc, readPhpSignature(lines, fn.line), settings) : checkTagTypes(fn, doc, settings)));
+    if (settings.returns === 'value' && fn.accessor !== 'set' && !special) {
       const tokens = getTokens();
-      const returns = tokens === null ? null : hasReturnValue(tokens, fn.line);
+      const returns = tokens === null ? null : (php ? hasPhpReturnValue : hasReturnValue)(tokens, fn.line);
       const documentedReturns = doc.lines.some((l) => /^@returns?\b/.test(l.text));
       if (returns === true && !documentedReturns) {
         findings.push({ line: fn.line, rule: 'returns-missing', message: `${fn.name} は値を返すが、@returns がない` });
-      } else if (returns === false && documentedReturns) {
+      } else if (returns === false && documentedReturns && !(php && isPhpVoidReturn(doc))) {
         findings.push({ line: fn.line, rule: 'returns-unneeded', message: `${fn.name} は値を返さないため、@returns を書かない` });
       }
     }
@@ -288,6 +396,63 @@ function checkTagTypes(fn, doc, settings) {
     return [{ line: fn.line, rule: 'tag-type', message: `${fn.name} の @param か @returns に型がない。${settings.language.toUpperCase()} ではタグに {型} を書く` }];
   }
   return [];
+}
+
+/**
+ * PHP の @param と @return の型の書き方を検査する
+ *
+ * native では、宣言のない引数と戻り値には型を求め、宣言と同じ型は重ねて書かせない。宣言より詳しい型は認める。
+ *
+ * @param {{line: number, name: string}} fn
+ * @param {{lines: {text: string}[]}} doc
+ * @param {{params: {name: string, type: string|null}[], returnType: string|null}|null} signature
+ * @param {{types: string}} settings
+ * @returns {{line: number, rule: string, message: string}[]}
+ */
+function checkPhpTagTypes(fn, doc, signature, settings) {
+  const findings = [];
+  const add = (message) => findings.push({ line: fn.line, rule: 'tag-type', message });
+  for (const { text } of doc.lines) {
+    const tag = text.match(/^@(param|returns?)\b\s*(.*)$/);
+    if (!tag) continue;
+    const docType = readPhpDocType(tag[2]);
+    const label = tag[1] === 'param' ? `@param ${(tag[2].match(PHP_VARIABLE) || ['$?'])[0]}` : '@return';
+    if (settings.types === 'forbidden' && docType !== null) add(`${fn.name} の ${label} に型がある。PHP では型をシグネチャに書き、タグに書かない`);
+    if (settings.types === 'required' && docType === null) add(`${fn.name} の ${label} に型がない`);
+    if (settings.types !== 'native' || signature === null) continue;
+    const name = tag[1] === 'param' ? (tag[2].match(PHP_VARIABLE) || [])[1] : null;
+    if (tag[1] === 'param' && name === undefined) continue;
+    const native = name === null ? signature.returnType : (signature.params.find((p) => p.name === name) || {}).type;
+    if (native === undefined) continue;
+    if (native === null && docType === null) add(`${fn.name} の ${label} に型がない。宣言がないため、タグに型を書く`);
+    if (native !== null && docType !== null && normalizePhpType(native) === normalizePhpType(docType)) {
+      add(`${fn.name} の ${label} の型 ${docType} が宣言と同じ。宣言より詳しい型でなければ、タグに書かない`);
+    }
+  }
+  return findings;
+}
+
+/**
+ * PHP の docblock の @return の型が void かを判定する
+ *
+ * 戻り値の型を宣言していない PHP では、@return void が値を返さないことを示す唯一の情報になるため、書いてよい。
+ *
+ * @param {{lines: {text: string}[]}} doc
+ * @returns {boolean}
+ */
+function isPhpVoidReturn(doc) {
+  return doc.lines.some((l) => /^@return\s+\\?void\b/i.test(l.text));
+}
+
+/**
+ * docblock が @var だけかを判定する
+ *
+ * @param {{text: string}[]} inner trimBlockLines の戻り値
+ * @returns {boolean}
+ */
+function isVarOnly(inner) {
+  const texts = inner.map((l) => l.text).filter((t) => t !== '');
+  return texts.length === 1 && /^@var\b/.test(texts[0]);
 }
 
 /**
@@ -629,17 +794,17 @@ function checkSource(source, added, nearDeletion = new Set(), settings = loadSet
   const isAdded = (line) => added === null || added.has(line);
   const isChanged = (line) => isAdded(line) || nearDeletion.has(line);
   const lines = source.split(/\r?\n/);
-  const { lineComments, blocks, stringLines } = scanComments(source);
+  const { lineComments, blocks, stringLines } = scanComments(source, settings.language);
   const findings = [];
   if (settings.error) findings.push({ line: 1, rule: 'settings', message: `${settings.error}ため、既定の設定で検査した` });
   let tokens;
   const getTokens = () => {
-    if (tokens === undefined) tokens = tokenize(source, settings.jsx);
+    if (tokens === undefined) tokens = tokenize(source, settings.jsx, settings.language);
     return tokens;
   };
 
   const docs = blocks.filter((b) => b.isDoc);
-  const functionDocEnds = new Set(findFunctions(lines, stringLines).map((fn) => findLineAbove(lines, fn.line)));
+  const functionDocEnds = new Set(findFunctions(lines, stringLines, settings.language).map((fn) => findLineAbove(lines, fn.line)));
   findings.push(...checkFunctions(lines, stringLines, new Map(docs.map((b) => [b.end, b])), isAdded, isChanged, settings, getTokens));
   const commentOnly = findCommentOnlyLines(lines, lineComments, blocks);
   findings.push(...checkPlacement(lines, docs, commentOnly, isChanged));
@@ -656,10 +821,17 @@ function checkSource(source, added, nearDeletion = new Set(), settings = loadSet
     }
     if (!b.isDoc) continue;
     const inner = trimBlockLines(b.lines);
+    if (settings.language === 'php' && isVarOnly(inner)) {
+      if (settings.varDocblock === 'one-line' && b.start !== b.end) {
+        findings.push({ line: b.start, rule: 'var-one-line', message: '@var だけの docblock は、1 行の /** @var 型 説明 */ にする' });
+      }
+      continue;
+    }
     if (b.start === b.end && INLINE_ANNOTATION.test(inner[0].text)) continue;
     const summary = inner.find((l) => l.text !== '');
     if (!summary || summary.text.startsWith('@')) {
-      if (isStandalone(b)) continue;
+      // @inheritdoc は説明を親から引き継ぐ書き方のため、summary を求めない
+      if (isStandalone(b) || b.lines.some((l) => INHERIT_DOC.test(l.text))) continue;
       findings.push({ line: b.start, rule: 'summary-missing', message: 'docblock に summary がない' });
       continue;
     }

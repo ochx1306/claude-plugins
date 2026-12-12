@@ -14,20 +14,24 @@ const THIRD_PERSON_PREDICATE = '判定する';
 const TS_EXTENSIONS = ['ts', 'tsx', 'mts', 'cts'];
 const JSX_EXTENSIONS = ['js', 'jsx', 'mjs', 'cjs', 'tsx'];
 const ALLOWED = {
-  types: ['forbidden', 'required', 'any'],
+  types: ['forbidden', 'required', 'native', 'any'],
   params: ['all', 'any'],
   returns: ['value', 'off'],
   names: [true, false],
+  varDocblock: ['any', 'one-line'],
 };
+// 言語の設定ファイルに書いたときだけ検査する項目。その言語にだけある決まりのため
+const OPTIONAL_KEYS = new Set(['varDocblock']);
 
 /**
  * ファイルの拡張子から言語を返す
  *
  * @param {string|undefined} filePath
- * @returns {'ts'|'js'} パスがなければ js
+ * @returns {'php'|'ts'|'js'} パスがなければ js
  */
 function getLanguage(filePath) {
   const ext = (filePath || '').toLowerCase().split('.').pop();
+  if (ext === 'php') return 'php';
   return TS_EXTENSIONS.includes(ext) ? 'ts' : 'js';
 }
 
@@ -137,7 +141,7 @@ function classifyWord(word, words) {
  * 言語の既定値に、ユーザーの設定の languages、repos の path に一致するルールのうち最も長いものの languages を順に重ねる。
  *
  * @param {string} [filePath] 省略すると JS の既定値を返す
- * @returns {{language: 'ts'|'js', jsx: boolean, types: string, params: string, returns: string, names: boolean, words: Map<string, object>, error: string|null}}
+ * @returns {{language: 'php'|'ts'|'js', jsx: boolean, types: string, params: string, returns: string, names: boolean, varDocblock?: string, words: Map<string, object>, error: string|null}}
  */
 function loadSettings(filePath) {
   const language = getLanguage(filePath);
@@ -166,6 +170,7 @@ function loadSettings(filePath) {
       .sort((a, b) => b.path.length - a.path.length)[0] || {};
   const merged = { ...base, ...languages[language], ...(rule.languages || {})[language] };
   for (const [key, values] of Object.entries(ALLOWED)) {
+    if (OPTIONAL_KEYS.has(key) && !(key in defaults)) continue;
     if (!values.includes(merged[key])) {
       return { ...base, error: `${CONFIG_PATH} の ${language} の ${key} は ${values.join('、')} のどれかにする` };
     }

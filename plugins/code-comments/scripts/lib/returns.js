@@ -1,8 +1,10 @@
 // 関数が値を返すかを、型の情報を使わずにソースのトークン列から判定する。
 const { tokenizeJs } = require('../../skills/verify/scripts/lib/tokenize-js');
+const { tokenizePhp } = require('../../skills/verify/scripts/lib/tokenize-php');
 
 const NEWLINE = '<改行>';
 const VOID_TYPE = /^(?:void|never|undefined|Promise<(?:void|never|undefined)>)$/;
+const PHP_VOID_TYPE = /^(?:void|never)$/i;
 const CONTROL_KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with']);
 // この直後の { は、関数の本体ではなく型のリテラルの始まりになる
 const TYPE_CONTINUATIONS = new Set([':', '|', '&', '<', ',', '(', '[', '?', '=>', '=', 'keyof', 'typeof']);
@@ -13,11 +15,13 @@ const OPENERS = { '(': ')', '[': ']', '{': '}' };
  *
  * @param {string} source
  * @param {boolean} allowJsx
+ * @param {'php'|'ts'|'js'} [language]
  * @returns {{tokens: string[], lines: number[]}|null} 解析できなければ null
  */
-function tokenize(source, allowJsx) {
+function tokenize(source, allowJsx, language = 'js') {
+  const normalized = source.replace(/\r\n/g, '\n');
   try {
-    return tokenizeJs(source.replace(/\r\n/g, '\n'), allowJsx);
+    return language === 'php' ? tokenizePhp(normalized) : tokenizeJs(normalized, allowJsx);
   } catch {
     return null;
   }
@@ -166,4 +170,42 @@ function hasReturnValue({ tokens, lines }, line) {
   return false;
 }
 
-module.exports = { tokenize, hasReturnValue };
+/**
+ * PHP の関数が値を返すかを判定する
+ *
+ * 戻り値の型の宣言があればそれで判定する。なければ、本体に値付きの return か yield があるかで判定する。中の無名関数の return は数えない。
+ *
+ * @param {{tokens: string[], lines: number[]}} tokenized
+ * @param {number} line 関数の宣言の行番号
+ * @returns {boolean|null} 本体のない宣言や、判定できないときは null
+ */
+function hasPhpReturnValue({ tokens, lines }, line) {
+  const first = lines.indexOf(line);
+  if (first === -1) return null;
+  const fn = tokens.indexOf('function', first);
+  const open = fn === -1 ? -1 : tokens.indexOf('(', fn);
+  const close = open === -1 ? -1 : findClosingIndex(tokens, open);
+  if (close === -1) return null;
+  let next = close + 1;
+  let type = '';
+  if (tokens[next] === ':') {
+    for (next++; next < tokens.length && tokens[next] !== '{' && tokens[next] !== ';'; next++) type += tokens[next];
+    return !PHP_VOID_TYPE.test(type.replace(/^\?/, ''));
+  }
+  if (tokens[next] !== '{') return null;
+  const end = findClosingIndex(tokens, next);
+  if (end === -1) return null;
+  for (let k = next + 1; k < end; k++) {
+    if (tokens[k] === 'function') {
+      const body = tokens.indexOf('{', k);
+      const bodyEnd = body === -1 ? -1 : findClosingIndex(tokens, body);
+      if (bodyEnd === -1) return null;
+      k = bodyEnd;
+    } else if (tokens[k] === 'yield' || (tokens[k] === 'return' && tokens[k + 1] !== ';')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+module.exports = { tokenize, hasReturnValue, hasPhpReturnValue };

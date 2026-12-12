@@ -36,7 +36,7 @@ allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/list-comments.js" *)
 
 ## 一覧の中身
 
-- 対象の拡張子: JS・TS 系、`.sql`、`.css`、`.scss`、`.html`、`.sample`。`.min.` を含むパスは除く。
+- 対象の拡張子: PHP、JS・TS 系、`.sql`、`.css`、`.scss`、`.html`、`.sample`。`.min.` を含むパスは除く。
 - SQL は `--` と `/* */` に加えて `COMMENT ON` も対象にする。
 - 隣り合うコメントの行は 1 つのまとまりにし、見出しを行番号にする。行番号は変更後の版のもの。
 - 変更前と同じ文のままの行だけのまとまりは除く（コードだけ変わった行の後ろのコメントや、移動しただけのコメントなど）。

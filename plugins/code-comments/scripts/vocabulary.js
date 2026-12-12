@@ -15,6 +15,7 @@ const path = require('path');
 const { USER_VOCABULARY_PATH, loadSettings, loadVocabulary, classifyWord } = require('./lib/settings');
 const { SOURCE_PATHSPECS, scanComments } = require('./lib/scan');
 const { findFunctions, findLineAbove, extractFirstWord, trimBlockLines } = require('./lib/checks');
+const { getLanguage } = require('./lib/settings');
 const vocabulary = require('../vocabulary.json');
 
 const WORD = /^[a-z]+$/;
@@ -177,11 +178,12 @@ function showStats(dir) {
   for (const name of files) {
     const source = fs.readFileSync(path.join(dir, name), 'utf8');
     const lines = source.split(/\r?\n/);
-    const { blocks, stringLines } = scanComments(source);
+    const language = getLanguage(name);
+    const { blocks, stringLines } = scanComments(source, language);
     const docByEnd = new Map(blocks.filter((b) => b.isDoc).map((b) => [b.end, b]));
-    for (const fn of findFunctions(lines, stringLines)) {
+    for (const fn of findFunctions(lines, stringLines, language)) {
       const word = extractFirstWord(fn.name);
-      if (word === '' || fn.accessor !== null || fn.name === 'constructor') continue;
+      if (word === '' || fn.accessor !== null || fn.name === 'constructor' || fn.name.startsWith('__')) continue;
       const doc = docByEnd.get(findLineAbove(lines, fn.line));
       const summary = doc && trimBlockLines(doc.lines).find((l) => l.text !== '' && !l.text.startsWith('@'));
       const known = classifyWord(word, loaded.words);

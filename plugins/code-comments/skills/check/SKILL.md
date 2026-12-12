@@ -1,6 +1,6 @@
 ---
 name: check
-description: JS・TS の docblock が正しい関数の直前に付いているかと、コメントの書き方を機械的に検査する。関数を追加・移動・削除したあと、docblock を書き足した・直したあと、コミットの前、「docblock の位置を確認して」「孤立した docblock」「@param と引数が合っているか」「コメントを検査して」と言われたときに使う。
+description: PHP・JS・TS の docblock が正しい関数の直前に付いているかと、コメントの書き方を機械的に検査する。関数を追加・移動・削除したあと、docblock を書き足した・直したあと、コミットの前、「docblock の位置を確認して」「孤立した docblock」「@param と引数が合っているか」「コメントを検査して」と言われたときに使う。
 argument-hint: "[--from 版] [--staged] [--include-untracked] [--all] [パス...]"
 allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/../../scripts/check-comments.js" *)
 ---

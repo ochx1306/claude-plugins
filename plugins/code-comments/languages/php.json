@@ -1,0 +1,7 @@
+{
+  "types": "native",
+  "params": "all",
+  "returns": "value",
+  "names": true,
+  "varDocblock": "any"
+}
