@@ -11,6 +11,7 @@ Claude Code に、コメント・Markdown・git の操作の決まりを守ら�
 | [git](plugins/git/README.md) | コミットの粒度とメッセージを検査し、保護ブランチでの操作や破棄操作の前に確認を求める。変わったファイルを一覧にする |
 | [instructions](plugins/instructions/README.md) | どの環境でも守らせたい作業の指示を、毎セッション伝える |
 | [environment-state](plugins/environment-state/README.md) | 電池、ネットワーク、時刻、CPU、ディスクのうち選んだ状態を、メッセージごとに伝える |
+| [mail](plugins/mail/README.md) | IMAP のメールボックスを読み取り専用で一覧・検索・表示する。接続情報のファイルは開かせない |
 
 ## インストール
 

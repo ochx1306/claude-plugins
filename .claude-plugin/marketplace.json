@@ -28,6 +28,11 @@
       "name": "environment-state",
       "source": "./plugins/environment-state",
       "description": "電池、ネットワーク、時刻、CPU、ディスクのうち設定で選んだ状態を、メッセージごとのコンテキストに注入する"
+    },
+    {
+      "name": "mail",
+      "source": "./plugins/mail",
+      "description": "IMAP のメールボックスを読み取り専用で一覧・検索・表示する。接続情報のファイルを開く操作は拒否する"
     }
   ]
 }
