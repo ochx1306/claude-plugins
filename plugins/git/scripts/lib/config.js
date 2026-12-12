@@ -44,6 +44,19 @@ function isInside(repoRoot, rulePath) {
 }
 
 /**
+ * repos のうち、リポジトリに適用するルールを探す
+ *
+ * path に一致するルールのうち、最も長いものを選ぶ。
+ *
+ * @param {{path: string}[]} repos
+ * @param {string} repoRoot
+ * @returns {object|null} 一致するルールがなければ null
+ */
+function findRepoRule(repos, repoRoot) {
+  return repos.filter((r) => isInside(repoRoot, r.path)).sort((a, b) => b.path.length - a.path.length)[0] || null;
+}
+
+/**
  * リポジトリに適用する設定を読み込む
  *
  * repos の path に一致するルールのうち最も長いものを、最上位の設定に重ねる。
@@ -73,7 +86,7 @@ function loadConfig(repoRoot) {
 
   const rule = repoRoot === null
     ? {}
-    : repos.filter((r) => isInside(repoRoot, r.path)).sort((a, b) => b.path.length - a.path.length)[0] || {};
+    : findRepoRule(repos, repoRoot) || {};
   const protectedBranches = rule.protectedBranches ?? parsed.protectedBranches ?? [];
   if (!Array.isArray(protectedBranches)) {
     return { ...defaults, error: `${CONFIG_PATH} の protectedBranches は配列にする` };
@@ -106,4 +119,4 @@ function skipsConfirmation(config, name) {
   return config.skipConfirmation.includes('*') || config.skipConfirmation.includes(name);
 }
 
-module.exports = { CONFIG_PATH, CONFIRMED_SUBCOMMANDS, loadConfig, skipsConfirmation };
+module.exports = { CONFIG_PATH, CONFIRMED_SUBCOMMANDS, DEFAULT_COMMIT, normalizePath, findRepoRule, loadConfig, skipsConfirmation };
