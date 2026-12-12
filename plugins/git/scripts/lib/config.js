@@ -13,6 +13,7 @@ const DEFAULT_COMMIT = {
   auto: false,
   format: 'none',
   pattern: null,
+  branchPrefix: null,
   ignoredPaths: [],
   titleMaxLength: 50,
   maxFiles: 50,

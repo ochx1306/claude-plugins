@@ -31,6 +31,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/commit.js" status
 | `operation`、`detached` | merge や rebase の途中か、HEAD がブランチを指していないか。該当すれば先にユーザーに確認する |
 | `protectedBranch` | 保護ブランチか。該当すれば、最初にそのことをユーザーに伝える |
 | `format` | タイトルの書式。`null` なら書式の指定はない |
+| `branchPrefix` | ブランチ名から抜き出した、タイトルの先頭に付けるプレフィックス。`null` なら付けない |
 | `recentSubjects` | 既存のメッセージの言語と文体。これに合わせる |
 | `configError` | 設定の問題。あればユーザーに伝えて止まる |
 | `auto`、`autoBlockers` | 自動モードか、自動モードでコミットできない状況か。`auto` が `true` なら「自動モード」の節に従う |
@@ -104,6 +105,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/commit.js" check --message <メッセージの
 メッセージの内容は次のとおりにする。
 
 - タイトルは 1 行で、何がどう変わったかがわかるように書く。
+- `status` の `branchPrefix` が `null` でなければ、タイトルを `<branchPrefix> ` で始める。設定があるのに `branchPrefix` が `null` のときは、プレフィックスを推測で付けない。ユーザーが指定していればそれを使い、指定がなければ付けずに検査する（`warnings` に出る）。
 - 本文は必要なときだけ、タイトルとの間に空行を 1 行入れて書く。なぜそうしたか、差分だけではわからないことに限る。
 - 環境から署名の行（`Co-Authored-By` など）を指定されていれば、メッセージの末尾に付ける。
 
@@ -233,6 +235,7 @@ merge や rebase の途中でコンフリクトを解消したあとのコミッ
 | `commit.auto` | 自動モードにする。ユーザーに確認せずにコミットまで進め、hook も承認を挟まない | `false` |
 | `commit.format` | タイトルの書式。`none`、`conventional` | `none` |
 | `commit.pattern` | タイトルの書式の正規表現。`format` より優先する | `null` |
+| `commit.branchPrefix` | ブランチ名からタイトルのプレフィックスを抜き出す正規表現。グループがあれば最初のグループを使う。タイトルがプレフィックスと半角スペースで始まらなければ拒否し、ブランチ名から抜き出せなければ警告する | `null` |
 | `commit.ignoredPaths` | コミットしない資料のパスの前方一致。ステージとメッセージからの参照を拒否する | `[]` |
-| `commit.titleMaxLength` | 警告するタイトルの長さ。書式の接頭辞は数えない | `50` |
+| `commit.titleMaxLength` | 警告するタイトルの長さ。書式の接頭辞とブランチ名のプレフィックスは数えない | `50` |
 | `commit.maxFiles` | 警告するファイル数 | `50` |

@@ -17,7 +17,7 @@ const path = require('path');
 const { loadConfig, skipsConfirmation } = require('../../../scripts/lib/config');
 const { runGit, listGitPaths, getRepoRoot, getCurrentBranch, findOperationInProgress, getIndexTreeHash } = require('../../../scripts/lib/git');
 const { getFileHash, addRecord, deleteRecord, getRecord } = require('../../../scripts/lib/commit-record');
-const { getFormat, checkMessage } = require('./lib/message');
+const { getFormat, extractBranchPrefix, checkMessage } = require('./lib/message');
 const { readHunks, stageHunks, stageContent } = require('./lib/hunks');
 
 const SENSITIVE = /(^|\/)(\.env(?!\.(example|sample|template)$)(\.[^/]+)?|id_rsa|id_ed25519|credentials[^/]*|secrets?[^/]*|[^/]+\.(pem|key|p12|pfx))$/i;
@@ -60,14 +60,16 @@ function getStatus(root) {
   const staged = listGitPaths(['diff', '--cached', '--name-only', '--no-renames', '-z'], root);
   const untracked = listGitPaths(['ls-files', '--others', '--exclude-standard', '-z'], root);
   const format = getFormat(config.commit);
+  const branchPrefix = extractBranchPrefix(config.commit, branch);
   return {
     repo: root,
     branch,
     detached: branch === null,
     protectedBranch: config.protectedBranches.includes(branch),
     operation: findOperationInProgress(root),
-    configError: config.error || format.error,
+    configError: config.error || format.error || branchPrefix.error,
     format: format.regex ? format.regex.source : null,
+    branchPrefix: branchPrefix.value,
     ignoredPaths: config.commit.ignoredPaths,
     auto: config.commit.auto,
     autoBlockers: config.commit.auto ? listAutoBlockers(root, config, branch) : [],
@@ -113,12 +115,19 @@ function inspect(root, message, amend) {
   const { auto } = config.commit;
   const staged = listGitPaths(['diff', '--cached', '--name-only', '--no-renames', '-z'], root);
   const untracked = listGitPaths(['ls-files', '--others', '--exclude-standard', '-z'], root);
-  const { errors, notes } = checkMessage(message, { commit: config.commit, untrackedPaths: untracked });
+  const { branch } = getCurrentBranch(root);
+  const branchPrefix = extractBranchPrefix(config.commit, branch);
+  const { errors, notes } = checkMessage(message, { commit: config.commit, untrackedPaths: untracked, branchPrefix: branchPrefix.value });
   const warnings = [];
   const signals = classifyPaths(staged, config.commit.ignoredPaths);
   const tree = getIndexTreeHash(root);
 
   if (config.error) errors.push(config.error);
+  if (branchPrefix.error) errors.push(branchPrefix.error);
+  // 推測でプレフィックスを付けないよう、人かサブエージェントに確かめさせる
+  if (config.commit.branchPrefix !== null && branchPrefix.value === null && !branchPrefix.error) {
+    warnings.push(`ブランチ名${branch === null ? '' : ` ${branch} `}からプレフィックスを抜き出せない`);
+  }
   if (tree === null) errors.push('コンフリクトが残っている');
   if (staged.length === 0 && !amend) errors.push('ステージされたファイルがない');
   if (signals.ignored.length > 0) errors.push(`コミットしない資料がステージされている: ${signals.ignored.join(', ')}`);

@@ -32,6 +32,28 @@ function getFormat(commit) {
 }
 
 /**
+ * ブランチ名から、タイトルの先頭に付けるプレフィックスを抜き出す
+ *
+ * 正規表現にグループがあれば、最初のグループに一致した部分を使う。
+ *
+ * @param {{branchPrefix: string|null}} commit
+ * @param {string|null} branch
+ * @returns {{value: string|null, error: string|null}} 設定がないか、ブランチ名に一致しなければ value は null
+ */
+function extractBranchPrefix(commit, branch) {
+  if (commit.branchPrefix === null) return { value: null, error: null };
+  let regex;
+  try {
+    regex = new RegExp(commit.branchPrefix);
+  } catch {
+    return { value: null, error: `commit.branchPrefix の ${commit.branchPrefix} は正規表現として読めない` };
+  }
+  const match = branch === null ? null : branch.match(regex);
+  if (match === null) return { value: null, error: null };
+  return { value: match[1] ?? match[0], error: null };
+}
+
+/**
  * メッセージから検査の対象の行を抜き出す
  *
  * Co-Authored-By などのトレーラーはメッセージの内容ではないため除く。トレーラーは最後の段落にだけ書くものなので、タイトルとそれより前の段落の行は、fix: のようにトレーラーと同じ形でも除かない。
@@ -63,15 +85,16 @@ function findFileLikeNames(text) {
  * errors はコミットを止める機械的な違反。notes は誤検出を含むため、AI が内容を見て判断する。
  *
  * @param {string} message
- * @param {{commit: object, untrackedPaths: string[]}} options
+ * @param {{commit: object, untrackedPaths: string[], branchPrefix: string|null}} options branchPrefix はブランチ名から抜き出したプレフィックス
  * @returns {{errors: string[], notes: string[]}}
  */
-function checkMessage(message, { commit, untrackedPaths }) {
+function checkMessage(message, { commit, untrackedPaths, branchPrefix }) {
   const errors = [];
   const notes = [];
   const lines = message.replace(/\s+$/, '').split(/\r?\n/);
   const title = lines[0] || '';
-  const titleBody = title.replace(TITLE_PREFIX, '');
+  const withoutBranchPrefix = branchPrefix && title.startsWith(`${branchPrefix} `) ? title.slice(branchPrefix.length + 1) : title;
+  const titleBody = withoutBranchPrefix.replace(TITLE_PREFIX, '');
 
   if (title.trim() === '') errors.push('タイトルが空');
   if (lines.length > 1 && lines[1].trim() !== '') errors.push('タイトルと本文の間に空行がない');
@@ -84,6 +107,10 @@ function checkMessage(message, { commit, untrackedPaths }) {
   const format = getFormat(commit);
   if (format.error) errors.push(format.error);
   else if (format.regex && !format.regex.test(title)) errors.push(`タイトルが書式に合わない: ${format.regex.source}`);
+
+  if (branchPrefix && !title.startsWith(`${branchPrefix} `)) {
+    errors.push(`タイトルがブランチ名のプレフィックス「${branchPrefix} 」で始まらない`);
+  }
 
   if ([...titleBody].length > commit.titleMaxLength) {
     notes.push(`タイトルが ${commit.titleMaxLength} 文字を超えている`);
@@ -114,4 +141,4 @@ function checkMessage(message, { commit, untrackedPaths }) {
   return { errors, notes };
 }
 
-module.exports = { getFormat, checkMessage };
+module.exports = { getFormat, extractBranchPrefix, checkMessage };
