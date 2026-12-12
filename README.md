@@ -8,7 +8,7 @@ Claude Code に、コメント・Markdown・git の操作の決まりを守ら�
 |---|---|
 | [code-comments](plugins/code-comments/README.md) | JS・TS のコメントと docblock の原則を毎セッション伝え、編集のたびに検査する |
 | [markdown](plugins/markdown/README.md) | 日本語の Markdown を記法ルールに沿って書かせ、編集した行を検査する |
-| [git](plugins/git/README.md) | コミットの粒度とメッセージを検査し、保護ブランチでの操作や破棄操作の前に確認を求める |
+| [git](plugins/git/README.md) | コミットの粒度とメッセージを検査し、保護ブランチでの操作や破棄操作の前に確認を求める。変わったファイルを一覧にする |
 | [instructions](plugins/instructions/README.md) | どの環境でも守らせたい作業の指示を、毎セッション伝える |
 | [environment-state](plugins/environment-state/README.md) | 電池、ネットワーク、時刻、CPU、ディスクのうち選んだ状態を、メッセージごとに伝える |
 

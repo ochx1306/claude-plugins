@@ -48,10 +48,10 @@ function isInside(repoRoot, rulePath) {
  * repos の path に一致するルールのうち最も長いものを、最上位の設定に重ねる。
  *
  * @param {string|null} repoRoot リポジトリがわからなければ null（最上位の設定だけを使う）
- * @returns {{protectedBranches: string[], skipConfirmation: string[], commit: object, error: string|null}}
+ * @returns {{protectedBranches: string[], skipConfirmation: string[], baseBranch: string|null, commit: object, error: string|null}}
  */
 function loadConfig(repoRoot) {
-  const defaults = { protectedBranches: [], skipConfirmation: [], commit: { ...DEFAULT_COMMIT }, error: null };
+  const defaults = { protectedBranches: [], skipConfirmation: [], baseBranch: null, commit: { ...DEFAULT_COMMIT }, error: null };
   let raw;
   try {
     raw = fs.readFileSync(CONFIG_PATH, 'utf8');
@@ -82,12 +82,16 @@ function loadConfig(repoRoot) {
   if (!Array.isArray(skipConfirmation) || skipConfirmation.some((s) => s !== '*' && !skippable.includes(s))) {
     return { ...defaults, error: `${CONFIG_PATH} の skipConfirmation は ${skippable.join('、')} か * の配列にする` };
   }
+  const baseBranch = rule.baseBranch ?? parsed.baseBranch ?? null;
+  if (baseBranch !== null && (typeof baseBranch !== 'string' || baseBranch === '')) {
+    return { ...defaults, error: `${CONFIG_PATH} の baseBranch はブランチ名の文字列にする` };
+  }
   const commit = { ...DEFAULT_COMMIT, ...parsed.commit, ...rule.commit };
   // 自動モードは確認を省くため、true と書いたときだけ有効にする
   if (typeof commit.auto !== 'boolean') {
     return { ...defaults, error: `${CONFIG_PATH} の commit.auto は true か false にする` };
   }
-  return { protectedBranches, skipConfirmation, commit, error: null };
+  return { protectedBranches, skipConfirmation, baseBranch, commit, error: null };
 }
 
 /**

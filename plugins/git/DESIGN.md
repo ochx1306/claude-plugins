@@ -40,3 +40,9 @@
 - 対象は Claude Code の Bash と PowerShell から実行する `git commit`、`git merge`、`git cherry-pick`、`git rebase`、`git revert`、`git pull`、`git am`。ターミナルでの手動の操作と git のエイリアスは対象外。
 - コミットを作らない実行は確認しない: `--abort` などの取り消しと表示、`git pull --dry-run`、`git merge --squash`、`git merge --no-commit --no-ff`、`git cherry-pick` と `git revert` の `-n`（`--no-commit`）。`git merge --no-commit` だけでは fast-forward でブランチが進むため確認する。
 - `git rebase` の途中は HEAD がブランチを指さないため、`git rebase --continue` や途中の `git commit` は確認しない。開始時に確認している。
+- `changed-files` スキル（`/git:changed-files`）: 変わったファイルを、変更・追加と削除に分けて一覧にする。会社用のスキルから、ファイルを一覧にする目的に絞って取り込んだ。課題キーやブランチの運用は持たない。
+  - 一覧は AI に組み立てさせず、スクリプトの出力を使わせる。
+  - 名前の変更は、元の名前の削除と新しい名前の追加として扱う（`--no-renames`）。リリースの申請では、移動元を消して移動先を置く作業になるため。
+  - 分岐元は、引数、設定の `baseBranch`、`origin/HEAD` の順に決める。分岐元はリポジトリの運用で決まるため、ほかの設定と同じく、リポジトリにコミットせずに設定ファイルで切り替える。`origin/<名前>` があればそちらと比べ、手元のブランチが古くても、リモートの最新を基準にする。
+  - `A...B` は `git diff` と同じく、分岐点からの差分にする。
+  - `--json` は、ほかのスクリプトから一覧を使うためのもの。
