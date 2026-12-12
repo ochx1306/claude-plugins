@@ -90,6 +90,8 @@ plugins/code-comments/
 
 ## スクリプトでの検出（差分で追加された行だけを対象にする）
 
+`.gitattributes` で `linguist-generated` を付けたファイルは、どの検査の対象にもしない。ビルドでまとめたファイルなど、コメントを書く対象でないため。GitHub も同じ属性で差分を折りたたむので、生成物の指定を 1 か所で済ませられる。
+
 - docblock がない関数（宣言行か、そのすぐ上の行が追加されたもの）
 - 直後に空行がある docblock（ファイル先頭の docblock は除く）
 - `@param` の名前が関数の引数にない docblock（関数の間に別の関数を差し込み、docblock がずれたもの）
