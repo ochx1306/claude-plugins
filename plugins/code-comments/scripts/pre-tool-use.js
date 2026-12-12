@@ -199,6 +199,7 @@ function deleteOldRecords() {
  * hook の入力から、差し戻す理由を組み立てる
  *
  * 誤検出や、直さないと判断した指摘でコミットが止まり続けないよう、前回と同じ検出結果のままもう一度実行されたら通す。
+ * 通したあとも記録は消さない。ほかの hook がコミットを拒否したとき、次の実行で同じ指摘を繰り返さないため。
  *
  * @param {object} input
  * @returns {string|null} 通すときは null
@@ -222,10 +223,7 @@ function buildReason(input) {
       continue;
     }
     const digest = crypto.createHash('sha1').update(result.lines.join('\n')).digest('hex');
-    if (records[result.root] === digest) {
-      delete records[result.root];
-      continue;
-    }
+    if (records[result.root] === digest) continue;
     records[result.root] = digest;
     reported.push(...result.lines);
   }
