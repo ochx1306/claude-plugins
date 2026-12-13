@@ -1,0 +1,15 @@
+{
+  "name": "mail",
+  "private": true,
+  "description": "IMAP のメールボックスを読み取り専用で一覧・検索・表示するスクリプトの、依存とビルドの定義",
+  "scripts": {
+    "build": "node build.js"
+  },
+  "dependencies": {
+    "imapflow": "2.4.0",
+    "mailparser": "3.9.47"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

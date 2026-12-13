@@ -1,0 +1,6 @@
+{
+  "types": "required",
+  "params": "all",
+  "returns": "value",
+  "names": true
+}

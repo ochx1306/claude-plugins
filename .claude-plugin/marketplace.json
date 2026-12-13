@@ -1,0 +1,38 @@
+{
+  "name": "ochx1306",
+  "owner": {
+    "name": "ochx1306"
+  },
+  "plugins": [
+    {
+      "name": "code-comments",
+      "source": "./plugins/code-comments",
+      "description": "コメントと docblock の原則を常に適用し、追加したコメントの問題を検出する"
+    },
+    {
+      "name": "markdown",
+      "source": "./plugins/markdown",
+      "description": "Markdown を記法ルールに沿って書き、レビューする。編集した .md の変わった行を自動で検査する"
+    },
+    {
+      "name": "git",
+      "source": "./plugins/git",
+      "description": "コミットの粒度を判断し、メッセージを検査する。保護ブランチでのコミットやマージと、force push などの破棄操作は、実行する前にユーザーの確認を求める"
+    },
+    {
+      "name": "instructions",
+      "source": "./plugins/instructions",
+      "description": "どの環境とリポジトリでも守らせる作業の指示を、毎セッションのコンテキストに注入する"
+    },
+    {
+      "name": "environment-state",
+      "source": "./plugins/environment-state",
+      "description": "電池、ネットワーク、時刻、CPU、ディスクのうち設定で選んだ状態を、メッセージごとのコンテキストに注入する"
+    },
+    {
+      "name": "mail",
+      "source": "./plugins/mail",
+      "description": "IMAP のメールボックスを読み取り専用で一覧・検索・表示する。接続情報のファイルを開く操作は拒否する"
+    }
+  ]
+}
