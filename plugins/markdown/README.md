@@ -30,8 +30,9 @@
 ```json
 {
   "excludePaths": ["vendor/"],
+  "terms": ["楽天Edy"],
   "repos": [
-    { "path": "C:/dev/example", "excludePaths": ["docs/generated/", "CHANGELOG.md"] }
+    { "path": "C:/dev/example", "excludePaths": ["docs/generated/", "CHANGELOG.md"], "terms": ["PayPay銀行"] }
   ]
 }
 ```
@@ -39,3 +40,12 @@
 | 設定 | 意味 | 既定値 |
 |---|---|---|
 | `excludePaths` | 編集のたびの検査をしないパス。リポジトリのルートからの前方一致で、ディレクトリは末尾に `/` を付ける。`repos` の `path` に一致するルールのうち最も長いものの値が、最上位の値を置き換える | `[]` |
+| `terms` | 和文と英数字の間にスペースを入れない表記の語（サービス名などの固有名詞）。語の内側の切れ目は `space` の指摘から外し、語の外側との切れ目は検査する。大文字と小文字を区別した完全一致で照合する。`repos` の `path` に一致するルールのうち最も長いものの値を、最上位の値に足し合わせる | `[]` |
+
+`excludePaths` は置き換え、`terms` は足し合わせになる。`terms` は、どのリポジトリでも使う語を最上位に、そのリポジトリだけの語をルールに書く。
+
+語は検査スクリプトで登録できる。`--repo` を付けると、今のリポジトリに一致するルールに登録する（ルールがなければ作る）。
+
+```sh
+node skills/style/scripts/check.js terms add <語> [--repo]
+```

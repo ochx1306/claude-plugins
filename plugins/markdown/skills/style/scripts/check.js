@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 // 使い方: node check.js [--no-h1] [<file>...]
+//         node check.js terms add <語> [--repo]
 // ファイルを指定しないか - を指定したときは標準入力を検査する。
+// terms add は、和文と英数字の間にスペースを入れない表記の語を設定に登録する。--repo を付けると、今のリポジトリのルールに登録する。
 // 既定では先頭の H1 を 1 つだけ認める。--no-h1 では H1 をすべて検出する（frontmatter があるときも同じ）。
 // リンク先のファイルは検査するファイルからの相対パスで確かめる。標準入力では同じ文書内のアンカーだけを確かめる。
 // 問題があれば終了コード 1 を返す。
 const fs = require('fs');
 const path = require('path');
+const { loadSettings, addTerm } = require('../../../scripts/lib/config');
+const { getRepoRoot } = require('../../../scripts/lib/exclusion');
 
 // リストの中のコードブロックは深く字下げされるため、字下げの幅は問わない
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
@@ -169,18 +173,30 @@ function findJapaneseQuotes(text) {
  * 和文と英数字・インラインコード・UI 要素の [ ] が、スペースなしで接している箇所を探す
  *
  * インラインコードは目印の 1 文字を英数字と同じに扱う。
+ * 登録した語の内側の切れ目は、固有名詞の正式な表記として報告しない。語の外側との切れ目は報告する。
  *
  * @param {string} line maskInlineCode を通した行
+ * @param {string[]} [terms] スペースを入れない表記の語
  * @returns {string[]}
  */
-function findMissingSpaces(line) {
+function findMissingSpaces(line, terms = []) {
   const text = line.replace(/<[^>]*>/g, '').replace(/\]\([^)]*\)/g, ']()');
-  const found = [...text.matchAll(NO_SPACE)].map((m) => m[1]);
+  const insideTerm = new Array(text.length).fill(false);
+  for (const term of terms) {
+    for (let at = text.indexOf(term); at !== -1; at = text.indexOf(term, at + 1)) {
+      // 語の最後の文字の後ろは外側との切れ目なので、内側として扱うのは最後の文字の手前まで
+      for (let k = at; k < at + term.length - 1; k++) insideTerm[k] = true;
+    }
+  }
+  const found = [...text.matchAll(NO_SPACE)].filter((m) => !insideTerm[m.index]).map((m) => m[1]);
   const jp = new RegExp(JP, 'u');
   for (const m of text.matchAll(UI_LABEL)) {
     const before = text.charAt(m.index - 1);
-    const after = text.charAt(m.index + m[0].length);
-    if (jp.test(before) || jp.test(after)) found.push(`${before}${m[0]}${after}`);
+    const end = m.index + m[0].length;
+    const after = text.charAt(end);
+    const reportBefore = jp.test(before) && !insideTerm[m.index - 1];
+    const reportAfter = jp.test(after) && !insideTerm[end - 1];
+    if (reportBefore || reportAfter) found.push(`${before}${m[0]}${after}`);
   }
   return found.map((s) => s.replace(/\u0001/g, '`…`'));
 }
@@ -329,7 +345,7 @@ function decode(text) {
  * Markdown を記法ルールで検査する
  *
  * @param {string} source
- * @param {{noH1?: boolean, filePath?: string}} [options] noH1: タイトルを本文と別に持つ文書として、H1 をすべて検出する。filePath: 相対リンクの基準にするファイル
+ * @param {{noH1?: boolean, filePath?: string, terms?: string[]}} [options] noH1: タイトルを本文と別に持つ文書として、H1 をすべて検出する。filePath: 相対リンクの基準にするファイル。terms: 和文と英数字の間にスペースを入れない表記の語
  * @returns {{line: number, rule: string, message: string, related?: number[]}[]} related は、line のほかに検出結果に関わる行
  */
 function checkMarkdown(source, options = {}) {
@@ -425,7 +441,7 @@ function checkMarkdown(source, options = {}) {
       add(line, 'link-text', `リンクテキストが行き先を表していない: ${m.slice(0, -1)}`);
     }
     if (/!\[\s*\]\(/.test(withoutCode)) add(line, 'image-alt', '画像の代替テキストが空になっている');
-    const missing = findMissingSpaces(masked[i]);
+    const missing = findMissingSpaces(masked[i], options.terms);
     if (missing.length > 0) add(line, 'space', `和文と英数字の間にスペースがない: ${missing.join('、')}`);
 
     const text = maskInline(masked[i]);
@@ -453,8 +469,54 @@ function checkMarkdown(source, options = {}) {
   return findings;
 }
 
+/**
+ * terms のサブコマンドを実行する
+ *
+ * @param {string[]} args terms の後ろの引数
+ * @returns {number} 終了コード
+ */
+function runTermsCommand(args) {
+  const useRepo = args.includes('--repo');
+  const [subcommand, term, ...rest] = args.filter((a) => a !== '--repo');
+  if (subcommand !== 'add' || !term || term.trim() === '' || rest.length > 0) {
+    console.error('使い方: node check.js terms add <語> [--repo]');
+    return 1;
+  }
+  let repoRoot = null;
+  if (useRepo) {
+    // getRepoRoot はファイルのディレクトリで git を実行するため、今のディレクトリの中のファイルとして渡す
+    repoRoot = getRepoRoot(path.join(process.cwd(), 'README.md'));
+    if (repoRoot === null) {
+      console.error('--repo は git のリポジトリの中で使う');
+      return 1;
+    }
+  }
+  try {
+    const { added, target } = addTerm(term, repoRoot);
+    console.log(added ? `${target} に「${term}」を追加した` : `「${term}」は ${target} に登録済み`);
+    return 0;
+  } catch (e) {
+    console.error(`[!] ${e.message}`);
+    return 1;
+  }
+}
+
+/**
+ * ファイルに適用する terms を読み込む
+ *
+ * @param {string|null} filePath 標準入力なら null。リポジトリが決まらないため、最上位の terms だけを使う
+ * @returns {string[]}
+ */
+function loadTerms(filePath) {
+  const repoRoot = filePath === null ? null : getRepoRoot(path.resolve(filePath));
+  const { terms, errors } = loadSettings(repoRoot);
+  errors.forEach((e) => console.error(`[!] ${e}`));
+  return terms;
+}
+
 if (require.main === module) {
   const args = process.argv.slice(2);
+  if (args[0] === 'terms') process.exit(runTermsCommand(args.slice(1)));
   const noH1 = args.includes('--no-h1');
   const paths = args.filter((a) => a !== '--no-h1');
   const files = paths.length > 0 ? paths : ['-'];
@@ -462,7 +524,8 @@ if (require.main === module) {
   for (const file of files) {
     const source = fs.readFileSync(file === '-' ? 0 : file, 'utf8');
     const label = file === '-' ? 'stdin' : file;
-    const findings = checkMarkdown(source, { noH1, filePath: file === '-' ? undefined : file });
+    const filePath = file === '-' ? null : file;
+    const findings = checkMarkdown(source, { noH1, filePath: filePath ?? undefined, terms: loadTerms(filePath) });
     findings.forEach((f) => console.log(`${label}:${f.line} [${f.rule}] ${f.message}`));
     count += findings.length;
   }
